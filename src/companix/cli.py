@@ -110,9 +110,62 @@ def _port_in_use(host: str, port: int) -> bool:
         return sock.connect_ex((host if host != "localhost" else "127.0.0.1", port)) == 0
 
 
+def _try_model(client) -> int:
+    """Trois essais réels du modèle : texte, lecture d'une image, réponse structurée. Rend le nombre d'échecs."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from companix import prompts
+    from companix.imaging import to_jpeg
+    from companix.llm import LlmError
+    from companix.models import ArbitrageDecoupage
+
+    try:
+        started = time.monotonic()
+        answer = client.chat_text(
+            "Réponds en un mot.", "Quelle est la capitale de la Suisse ?", num_predict=20
+        )
+        _say(f"{OK} Réponse du modèle en {time.monotonic() - started:.1f} s : {answer[:60]!r}")
+
+        image = Image.new("RGB", (900, 260), "white")
+        try:
+            font = ImageFont.load_default(size=64)
+        except TypeError:  # Pillow sans police vectorielle intégrée
+            font = ImageFont.load_default()
+        ImageDraw.Draw(image).text((40, 80), "FACTURE 4821", fill="black", font=font)
+        started = time.monotonic()
+        seen = client.chat_text(
+            prompts.TRANSCRIPTION_SYSTEM, prompts.TRANSCRIPTION_USER, images=[to_jpeg(image)], num_predict=60
+        )
+        marker = OK if "4821" in seen else WARN
+        _say(
+            f"{marker} Lecture d'une image en {time.monotonic() - started:.1f} s : {seen[:60]!r} (attendu : FACTURE 4821)"
+        )
+
+        verdict = client.chat_json(
+            prompts.ARBITER_SYSTEM,
+            prompts.arbiter_user(
+                "Nous vous adressons nos salutations distinguées.\nAlpha SA",
+                "Beta AG\nZürich, 3. Dezember 2026\nBetreff: Offerte\nSehr geehrte Damen und Herren",
+            ),
+            ArbitrageDecoupage,
+            num_predict=200,
+        )
+        marker = OK if verdict.nouveau_courrier else WARN
+        _say(f"{marker} Réponse structurée : nouveau courrier = {verdict.nouveau_courrier} (attendu : True)")
+
+        for item in client._request("GET", "/api/ps", timeout=5).get("models", []):  # noqa: SLF001
+            size, vram = item.get("size", 0), item.get("size_vram", 0)
+            share = round(100 * vram / size) if size else 0
+            _say(f"{OK if share >= 99 else WARN} {item.get('name')} : {share} % en mémoire GPU.")
+    except LlmError as exc:
+        _say(f"{FAIL} Le modèle ne répond pas : {exc}")
+        return 1
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from companix import qr
-    from companix.llm import LlmError, OllamaClient
+    from companix.llm import OllamaClient
     from companix.ocr import TextReader
 
     failures = 0
@@ -159,20 +212,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     elif status["reachable"] and status["model_present"]:
         _say(f"{OK} Ollama {status['version']} joignable, modèle {status['model']} installé.")
         if args.essai:
-            started = time.monotonic()
-            try:
-                answer = client.chat_text(
-                    "Réponds en un mot.", "Quelle est la capitale de la Suisse ?", num_predict=20
-                )
-                _say(f"{OK} Réponse du modèle en {time.monotonic() - started:.1f} s : {answer[:60]!r}")
-                for item in client._request("GET", "/api/ps", timeout=5).get("models", []):  # noqa: SLF001
-                    size, vram = item.get("size", 0), item.get("size_vram", 0)
-                    share = round(100 * vram / size) if size else 0
-                    marker = OK if share >= 99 else WARN
-                    _say(f"{marker} {item.get('name')} : {share} % en mémoire GPU.")
-            except LlmError as exc:
-                _say(f"{FAIL} Le modèle ne répond pas : {exc}")
-                failures += 1
+            failures += _try_model(client)
     else:
         _say(f"{WARN} Modèle local indisponible : {status['error']}")
         _say("       Le découpage et les QR-factures fonctionnent quand même ; les fiches attendront.")

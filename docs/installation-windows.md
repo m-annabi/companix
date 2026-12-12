@@ -42,9 +42,13 @@ L'interface répond ensuite sur <http://127.0.0.1:8791>.
 .\.venv\Scripts\python.exe -m companix doctor --essai
 ```
 
-`--essai` envoie une question au modèle, affiche le temps de réponse et la part du modèle chargée en
-mémoire GPU. Sous 100 %, une partie tourne sur le processeur : fermer les applications qui occupent la
-mémoire vidéo, ou choisir une variante plus compacte du modèle.
+`--essai` fait travailler le vrai modèle une dizaine de secondes et affiche quatre lignes :
+
+- une réponse à une question simple, avec le temps de réponse ;
+- la lecture d'une image générée sur place (« FACTURE 4821 ») : elle confirme que le modèle voit ;
+- une réponse structurée (JSON contraint par un schéma), comme celles qu'utilise le découpage ;
+- la part du modèle chargée en mémoire GPU. Sous 100 %, une partie tourne sur le processeur : fermer
+  les applications qui occupent la mémoire vidéo, ou choisir une variante plus compacte du modèle.
 
 ## Premier essai
 

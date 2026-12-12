@@ -47,14 +47,30 @@ def test_doctor_reports_without_failing_when_model_is_off(home, capsys):
 
 def test_doctor_with_model_test(home, capsys, monkeypatch):
     run("init", "--yes", "--societe", "Atelier Démo SA")
-    with FakeOllama() as fake:
+    with FakeOllama(transcriptions=["FACTURE 4821"]) as fake:
+        fake.arbiter_answer = {"nouveau_courrier": True, "confiance": 0.9, "raison": "autre expéditeur"}
         monkeypatch.setenv("COMPANIX_OLLAMA_ENABLED", "1")
         monkeypatch.setenv("COMPANIX_OLLAMA_URL", fake.url)
         assert run("doctor", "--essai") == 0
+        vision = fake.calls("Tu es un moteur de transcription")[0]
+        assert len(vision["messages"][1]["images"]) == 1  # une vraie image JPEG est envoyée au modèle
     out = capsys.readouterr().out
-    assert (
-        "modèle qwen3.5:9b installé" in out and "Réponse du modèle" in out and "100 % en mémoire GPU" in out
-    )
+    assert "modèle qwen3.5:9b installé" in out and "Réponse du modèle" in out
+    assert "[ OK ] Lecture d'une image" in out and "[ OK ] Réponse structurée" in out
+    assert "100 % en mémoire GPU" in out
+
+
+def test_doctor_model_test_reports_a_model_that_cannot_read_images(home, capsys, monkeypatch):
+    run("init", "--yes")
+    with FakeOllama() as fake:  # ce faux modèle ne « voit » rien et ne coupe jamais
+        monkeypatch.setenv("COMPANIX_OLLAMA_ENABLED", "1")
+        monkeypatch.setenv("COMPANIX_OLLAMA_URL", fake.url)
+        assert run("doctor", "--essai") == 0
+        fake.fail_status = 500
+        assert run("doctor", "--essai") == 1
+    out = capsys.readouterr().out
+    assert "[ !! ] Lecture d'une image" in out and "[ !! ] Réponse structurée" in out
+    assert "Le modèle ne répond pas" in out
 
 
 def test_doctor_fails_on_broken_configuration(home, capsys):
