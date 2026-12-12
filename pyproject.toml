@@ -28,7 +28,8 @@ qr = ["zxing-cpp>=2.2"]
 # OCR de secours quand ni couche texte ni Ollama ne sont disponibles
 # (demande aussi le programme Tesseract installé sur la machine).
 tesseract = ["pytesseract>=0.3.10"]
-dev = ["pytest>=8", "reportlab>=4", "ruff>=0.6"]
+# httpx2 : requis par le client de test de Starlette (starlette.testclient).
+dev = ["pytest>=8", "reportlab>=4", "ruff>=0.6", "httpx2>=2"]
 
 [project.scripts]
 companix = "companix.cli:main"
