@@ -22,7 +22,7 @@ from starlette.templating import Jinja2Templates
 
 from companix import __version__, analysis, qr
 from companix.config import Config
-from companix.db import Database, loads
+from companix.db import Database, loads, local_date
 from companix.models import TYPE_DELAI_LABELS, TYPE_DOCUMENT_LABELS
 from companix.pdfio import PdfError
 from companix.pipeline import Pipeline
@@ -77,7 +77,15 @@ TEXT_SOURCE_LABELS = {
 
 
 def date_fr(value: str | None) -> str:
-    d = analysis.parse_date(value[:10]) if value else None
+    """Date (AAAA-MM-JJ) ou horodatage UTC de la base, rendu en jour local JJ.MM.AAAA."""
+    if not value:
+        return ""
+    if "T" in value:
+        try:
+            return local_date(value).strftime("%d.%m.%Y")
+        except ValueError:
+            return ""
+    d = analysis.parse_date(value[:10])
     return d.strftime("%d.%m.%Y") if d else ""
 
 

@@ -248,6 +248,12 @@ def test_local_mode_refuses_anything_coming_through_a_tunnel(config):
             response = client.get("/", headers={header: "x"})
             assert response.status_code == 403, header
             assert "mode local" in response.text
+    # Cas réel : la route du tunnel existe déjà, companix n'est pas encore passé en mode cloudflare.
+    with TestClient(app, base_url="https://courrier.exemple.ch") as client:
+        through_tunnel = client.get(
+            "/", headers={"cf-ray": "8f1c2d3e4f5a6b7c-ZRH", "cf-connecting-ip": "203.0.113.7"}
+        )
+        assert through_tunnel.status_code == 403 and "companix cloudflare activer" in through_tunnel.text
     with TestClient(app, base_url=f"http://127.0.0.1:{port + 1}") as client:
         assert (
             client.get("/").status_code == 421

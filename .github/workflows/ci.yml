@@ -48,13 +48,21 @@ jobs:
           python-version: "3.13"
 
       # Windows PowerShell 5.1 (« shell: powershell ») : celui d'un PC Windows ordinaire.
-      - name: Script d'installation
+      # Les scripts en ligne ci-dessous restent en ASCII : sans BOM, PowerShell 5.1 les lit en ANSI.
+      - name: Script d'installation (avec la tache planifiee)
         shell: powershell
         run: |
-          .\scripts\install.ps1 -Yes -NoTask -Societe "Atelier Démo SA" -Email "moi@example.ch" -DataDir "$env:RUNNER_TEMP\companix-data"
+          .\scripts\install.ps1 -Yes -NoStart -Societe "Atelier Demo SA" -Email "moi@example.ch" -DataDir "$env:RUNNER_TEMP\companix-data"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $task = Get-ScheduledTask -TaskName "companix"
+          $action = $task.Actions[0]
+          Write-Host "Tache : $($action.Execute) $($action.Arguments) dans $($action.WorkingDirectory)"
+          if (-not $action.Execute.EndsWith(".venv\Scripts\pythonw.exe")) { throw "action inattendue" }
+          if ($action.Arguments -ne "-m companix serve") { throw "arguments inattendus" }
+          if ($task.Settings.ExecutionTimeLimit -ne "PT0S") { throw "la tache ne doit pas avoir de duree limite" }
+          exit 0
 
-      - name: Service sans console, dépôt d'un lot, arrêt
+      - name: Service sans console, depot d'un lot, arret
         shell: powershell
         env:
           COMPANIX_OLLAMA_ENABLED: "0"
@@ -66,12 +74,20 @@ jobs:
           & $python -m companix demo "$env:RUNNER_TEMP\demo.pdf"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-          # Même lancement que la tâche planifiée : pythonw, sans console.
+          # D'abord par la tache planifiee, comme sur le PC. La session d'un runner n'est pas
+          # toujours interactive : si la tache ne demarre pas, lancement direct (pythonw, sans console).
           .\scripts\restart.ps1
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($LASTEXITCODE -eq 0) {
+              Write-Host "DEMARRAGE PAR LA TACHE PLANIFIEE : OK"
+          } else {
+              Write-Host "DEMARRAGE PAR LA TACHE PLANIFIEE : non verifiable ici, lancement direct"
+              Unregister-ScheduledTask -TaskName "companix" -Confirm:$false
+              .\scripts\restart.ps1
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
 
           $depot = curl.exe --silent --show-error --fail -F "fichier=@$env:RUNNER_TEMP\demo.pdf;type=application/pdf" http://127.0.0.1:8791/api/v1/lots
-          Write-Host "Dépôt : $depot"
+          Write-Host "Depot : $depot"
           $lot = $null
           foreach ($i in 1..120) {
               $lot = (curl.exe --silent --fail http://127.0.0.1:8791/api/v1/lots/1) | ConvertFrom-Json
@@ -79,7 +95,7 @@ jobs:
               Start-Sleep -Milliseconds 500
           }
           Write-Host "Lot : $($lot.statut), $($lot.courriers.Count) courriers"
-          if ($lot.statut -ne "pret") { throw "le lot n'est pas prêt" }
+          if ($lot.statut -ne "pret") { throw "le lot n'est pas pret" }
           if ($lot.courriers.Count -ne 5) { throw "5 courriers attendus" }
           $montants = @($lot.courriers | Where-Object { $_.montant } | ForEach-Object { [double]$_.montant } | Sort-Object)
           if ($montants.Count -ne 2 -or $montants[0] -ne 89.9 -or $montants[1] -ne 1949.75) { throw "montants des QR-factures inattendus : $montants" }
@@ -87,15 +103,15 @@ jobs:
           $page = curl.exe --silent --fail http://127.0.0.1:8791/
           if (-not ($page -join "`n").Contains("5 courriers")) { throw "page d'accueil inattendue" }
 
-          # Une requête qui porte la marque du tunnel est refusée en mode local.
+          # Une requete qui porte la marque du tunnel est refusee en mode local.
           $code = curl.exe --silent --output NUL --write-out "%{http_code}" -H "Cf-Ray: test" http://127.0.0.1:8791/
-          if ($code -ne "403") { throw "le mode local devrait refuser une requête venue du tunnel (reçu $code)" }
+          if ($code -ne "403") { throw "le mode local devrait refuser une requete venue du tunnel (recu $code)" }
 
           .\scripts\restart.ps1 -StopOnly
           Start-Sleep -Seconds 2
           $encore = curl.exe --silent --output NUL --write-out "%{http_code}" --max-time 3 http://127.0.0.1:8791/
-          if ($encore -ne "000") { throw "le service devrait être arrêté (reçu $encore)" }
-          Write-Host "Service arrêté."
+          if ($encore -ne "000") { throw "le service devrait etre arrete (recu $encore)" }
+          Write-Host "Service arrete."
           exit 0
 
       - name: Journal du service

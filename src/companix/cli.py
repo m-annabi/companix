@@ -47,14 +47,14 @@ def _setup_logging(config: Config, *, to_file: bool) -> None:
     if to_file:
         config.logs_dir.mkdir(parents=True, exist_ok=True)
         handler: logging.Handler = logging.handlers.RotatingFileHandler(
-            config.logs_dir / "companix.log", maxBytes=2_000_000, backupCount=5, encoding="utf-8"
-        )
+            config.logs_dir / "companix.log", maxBytes=2_000_000, backupCount=5, encoding="utf-8-sig"
+        )  # avec BOM : Windows PowerShell 5.1 et les vieux éditeurs lisent alors les accents correctement
         handler.setFormatter(formatter)
         root.addHandler(handler)
         if not has_console:
             # Lancé sans console (pythonw, tâche planifiée) : les bibliothèques qui écrivent sur la
             # sortie standard trouvent un fichier plutôt que rien.
-            stream = open(config.logs_dir / "console.log", "a", buffering=1, encoding="utf-8")  # noqa: SIM115
+            stream = open(config.logs_dir / "console.log", "a", buffering=1, encoding="utf-8-sig")  # noqa: SIM115
             sys.stdout = sys.stderr = stream
     if has_console:
         console = logging.StreamHandler()

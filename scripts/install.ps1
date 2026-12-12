@@ -25,6 +25,9 @@
 .PARAMETER NoTask
     Ne pas enregistrer le démarrage automatique ni lancer le service.
 
+.PARAMETER NoStart
+    Enregistrer le démarrage automatique sans lancer le service maintenant.
+
 .PARAMETER Yes
     Ne poser aucune question.
 #>
@@ -33,6 +36,7 @@ param(
     [string]$Email = "",
     [string]$DataDir = "",
     [switch]$NoTask,
+    [switch]$NoStart,
     [switch]$Yes
 )
 
@@ -69,8 +73,11 @@ function Test-Python {
 Step "Python"
 $PythonExe = $null
 $PythonPrefix = @()
-if (Test-Python -Exe "py" -Prefix @("-3")) { $PythonExe = "py"; $PythonPrefix = @("-3") }
-elseif (Test-Python -Exe "python" -Prefix @()) { $PythonExe = "python" }
+# Les versions sur lesquelles companix est testé d'abord, puis la plus récente installée.
+foreach ($candidate in @("-3.13", "-3.12", "-3.11", "-3")) {
+    if (Test-Python -Exe "py" -Prefix @($candidate)) { $PythonExe = "py"; $PythonPrefix = @($candidate); break }
+}
+if (-not $PythonExe -and (Test-Python -Exe "python" -Prefix @())) { $PythonExe = "python" }
 if (-not $PythonExe) {
     Stop-Install "Python 3.11 ou plus récent est introuvable. Installer Python (winget install Python.Python.3.13), rouvrir PowerShell, puis relancer ce script."
 }
@@ -161,6 +168,12 @@ try {
     $shortcut.WorkingDirectory = $Repo
     $shortcut.Save()
     Good "Raccourci de démarrage créé : $startup\companix.lnk"
+}
+
+if ($NoStart) {
+    Step "Installation terminée (service non lancé)"
+    Write-Host "Lancer le service : powershell -ExecutionPolicy Bypass -File .\scripts\restart.ps1"
+    exit 0
 }
 
 & (Join-Path $PSScriptRoot "restart.ps1")

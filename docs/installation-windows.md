@@ -31,7 +31,8 @@ distant), puis :
 4. enregistre la tâche planifiée « companix » (démarrage à l'ouverture de session) et lance le service.
 
 Options : `-Societe "Ma Société SA"`, `-Email moi@exemple.ch`, `-DataDir D:\companix-data` (un volume
-chiffré par BitLocker est préférable), `-NoTask` (pas de démarrage automatique), `-Yes` (aucune question).
+chiffré par BitLocker est préférable), `-NoTask` (pas de démarrage automatique), `-NoStart` (démarrage
+automatique enregistré, service non lancé), `-Yes` (aucune question).
 
 L'interface répond ensuite sur <http://127.0.0.1:8791>.
 

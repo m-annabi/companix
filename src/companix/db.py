@@ -10,7 +10,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +149,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS letters_fts USING fts5(
 
 def now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_date(timestamp: str) -> date:
+    """Jour local d'un horodatage UTC de la base (un lot déposé à 0 h 30 est reçu « aujourd'hui »)."""
+    moment = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return moment.astimezone().date()
 
 
 def dumps(value: Any) -> str:

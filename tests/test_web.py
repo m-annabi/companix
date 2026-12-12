@@ -299,6 +299,8 @@ def test_formatting_helpers():
         webapp.date_fr("2026-12-02") == "02.12.2026"
         and webapp.date_fr(None) == ""
         and webapp.date_fr("n/a") == ""
+        and webapp.date_fr("2026-12-12T08:00:00Z") == "12.12.2026"  # horodatage de la base : jour local
+        and webapp.date_fr("2026-13-45T99:00:00Z") == ""
     )
     assert webapp.relative_days("2026-12-12", TODAY) == "aujourd'hui"
     assert webapp.relative_days("2026-12-13", TODAY) == "demain"

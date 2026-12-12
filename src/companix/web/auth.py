@@ -191,22 +191,24 @@ class Guard:
                 await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
+        local = self.config.server.auth_mode == "local"
+        if local and (any(name in headers for name in CLOUDFLARE_HEADERS) or "x-forwarded-for" in headers):
+            log.error(
+                "requête venue d'un tunnel refusée : l'authentification Cloudflare Access n'est pas activée"
+            )
+            await self._deny(
+                scope, receive, send, 403,
+                "Accès refusé : ce serveur est en mode local. Pour l'accès distant, activer "
+                "l'authentification Cloudflare Access (companix cloudflare activer).",
+            )  # fmt: skip
+            return
+
         host = headers.get("host", "").lower()
         if host not in self.hosts:
             await self._deny(scope, receive, send, 421, "Hôte non reconnu.")
             return
 
-        if self.config.server.auth_mode == "local":
-            if any(name in headers for name in CLOUDFLARE_HEADERS) or "x-forwarded-for" in headers:
-                log.error(
-                    "requête venue d'un tunnel refusée : l'authentification Cloudflare Access n'est pas activée"
-                )
-                await self._deny(
-                    scope, receive, send, 403,
-                    "Accès refusé : ce serveur est en mode local. Pour l'accès distant, activer "
-                    "l'authentification Cloudflare Access (companix cloudflare).",
-                )  # fmt: skip
-                return
+        if local:
             identity = Identity("local", "local")
         else:
             token = headers.get("cf-access-jwt-assertion")

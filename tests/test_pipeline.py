@@ -193,6 +193,28 @@ def test_model_outage_then_recovery(config, db, demo_pdf, fake):
     assert {row["analysis_status"] for row in letters_of(db, batch_id)} == {"ok"}
 
 
+def test_pages_read_after_an_outage_get_a_new_record(config, db, demo_scan_pdf, fake):
+    """Scan déposé pendant une panne du modèle : rien n'est lu. « Relire les pages » une fois le modèle
+    revenu relit, redécoupe et refait les fiches, y compris celles des courriers dont les pages n'ont pas bougé."""
+    pipeline = make_pipeline(use_fake(config, fake), db)
+    fake.fail_status = 503
+    batch_id = run_batch(pipeline, demo_scan_pdf)
+    assert db.scalar("SELECT COUNT(*) FROM pages WHERE batch_id = ? AND text != ''", (batch_id,)) == 0
+    stuck = {tuple(json.loads(r["page_indexes"])): r["id"] for r in letters_of(db, batch_id)}
+    assert (0, 1) in stuck  # la facture et son bulletin tiennent déjà ensemble grâce au QR
+
+    fake.fail_status = None
+    pipeline.reprocess_batch(batch_id)
+    pipeline.drain()
+    assert spans(db, batch_id) == TRUTH.letters
+    invoice = letters_of(db, batch_id)[0]
+    assert invoice["id"] == stuck[(0, 1)]  # même courrier, mêmes pages…
+    assert (
+        invoice["analysis_status"] == "ok" and "2026-1042" in invoice["text"]
+    )  # …mais une fiche fondée sur le texte lu
+    assert {row["analysis_status"] for row in letters_of(db, batch_id)} == {"ok"}
+
+
 def test_human_boundaries_are_kept_and_unchanged_letters_keep_their_record(config, db, demo_pdf, fake):
     pipeline = make_pipeline(use_fake(config, fake), db)
     batch_id = run_batch(pipeline, demo_pdf)

@@ -19,7 +19,7 @@ from pathlib import Path
 from companix import analysis as analysis_mod
 from companix import golden, imaging, prompts, qr, segmentation, textfeat
 from companix.config import Config
-from companix.db import Database, dumps, loads, now_iso
+from companix.db import Database, dumps, loads, local_date, now_iso
 from companix.llm import LlmError, LlmUnavailable, OllamaClient
 from companix.models import ArbitrageDecoupage, PageFeatures
 from companix.ocr import TextReader, usable_text_layer
@@ -433,9 +433,9 @@ class Pipeline:
             for idx in indexes
         ]
         pages = [p for p in pages if p is not None]
-        text = PAGE_SEPARATOR.join(p["text"].strip() for p in pages if p["text"].strip())
+        text = self.letter_text(int(batch["id"]), indexes)
         bill = self.letter_qr(pages)
-        received = date.fromisoformat(batch["received_at"][:10])
+        received = local_date(batch["received_at"])
 
         result, status, error = None, "ok", ""
         if not self.config.ollama.enabled:
@@ -527,12 +527,33 @@ class Pipeline:
             self.analyze_pages(batch_id)
             self.db.update("batches", batch_id, stage="decoupage")
             new_ids = self.segment_batch(batch_id)
+            self._requeue_letters_with_new_text(batch_id, skip=set(new_ids))
             self.db.update("batches", batch_id, status="pret", stage="")
             return new_ids
         except Exception as exc:
             log.exception("lot %s : traitement interrompu", batch_id)
             self.db.update("batches", batch_id, status="erreur", error=str(exc)[:500])
             raise
+
+    def letter_text(self, batch_id: int, indexes: list[int]) -> str:
+        pages = [
+            self.db.one("SELECT text FROM pages WHERE batch_id = ? AND idx = ?", (batch_id, idx))
+            for idx in indexes
+        ]
+        return PAGE_SEPARATOR.join(p["text"].strip() for p in pages if p is not None and p["text"].strip())
+
+    def _requeue_letters_with_new_text(self, batch_id: int, skip: set[int]) -> int:
+        """Après une relecture des pages, un courrier gardé tel quel mais dont le texte a changé
+        (pages enfin lues, par exemple) reçoit une nouvelle fiche."""
+        count = 0
+        for row in self.db.all("SELECT id, page_indexes, text FROM letters WHERE batch_id = ?", (batch_id,)):
+            if int(row["id"]) in skip:
+                continue
+            if self.letter_text(batch_id, loads(row["page_indexes"], [])) != row["text"]:
+                self.db.update("letters", int(row["id"]), analysis_status="en_attente", analysis_error="")
+                self.db.enqueue(JOB_LETTER, int(row["id"]))
+                count += 1
+        return count
 
     def run_job(self, kind: str, target_id: int) -> None:
         if kind == JOB_BATCH:
