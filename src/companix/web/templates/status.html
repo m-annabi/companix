@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}État{% endblock %}
+{% block content %}
+{% set o = state.ollama %}
+<h1>État du service</h1>
+
+<table class="ledger checks-table">
+  <tbody>
+    <tr>
+      <th scope="row">Modèle local</th>
+      <td>
+        {% if o.reachable and o.model_present %}<span class="tag tag-done">prêt</span> {{ o.model }} sur {{ o.url }} (Ollama {{ o.version }})
+        {% else %}<span class="tag tag-alert">indisponible</span> {{ o.error }}{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Lecture du texte</th>
+      <td>
+        Mode « {{ state.ocr_engine }} ».
+        Tesseract (secours) : {% if state.tesseract.available %}installé, langues {{ state.tesseract.detail }}{% else %}absent ({{ state.tesseract.detail }}){% endif %}.
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Codes QR</th>
+      <td>Décodeurs : {{ state.qr_decoders|join(', ') }}.</td>
+    </tr>
+    <tr>
+      <th scope="row">File de traitement</th>
+      <td>
+        {% if state.worker.alive %}<span class="tag tag-done">active</span>{% else %}<span class="tag tag-alert">arrêtée</span>{% endif %}
+        {{ state.jobs_pending }} travail{{ 'x' if state.jobs_pending > 1 else '' }} en attente{% if state.worker.current %}, en cours : {{ state.worker.current }}{% endif %}.
+        {% if state.jobs_failed %}{{ state.jobs_failed }} en échec.{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Accès</th>
+      <td>
+        {% if state.auth_mode == 'cloudflare' %}
+        <span class="tag tag-done">Cloudflare Access</span> {{ state.public_host }}, adresses autorisées : {{ config.server.allowed_emails|join(', ') }}.
+        {% else %}
+        <span class="tag">local</span> Le service n'est joignable que depuis ce PC. Accès distant : voir docs/cloudflare.md.
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Destinataire</th>
+      <td>
+        {% if state.recipient_configured %}{{ config.recipient.names|join(', ') }}
+        {% else %}<span class="tag tag-check">à renseigner</span> Indiquer la raison sociale dans config.toml ([recipient] names) : c'est l'indice le plus fort pour le découpage.{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Volumes</th>
+      <td>{{ state.counts.lots }} lot{{ 's' if state.counts.lots > 1 }}, {{ state.counts.courriers }} courrier{{ 's' if state.counts.courriers > 1 }}, {{ state.counts.a_traiter }} à traiter. Recherche : {{ 'plein texte' if state.search == 'fts5' else 'simple' }}.</td>
+    </tr>
+    <tr>
+      <th scope="row">Données</th>
+      <td>{{ config.home }}</td>
+    </tr>
+  </tbody>
+</table>
+
+{% if failed_jobs %}
+<h2>Travaux en échec</h2>
+<table class="ledger">
+  <thead><tr><th scope="col">Quand</th><th scope="col">Travail</th><th scope="col">Erreur</th></tr></thead>
+  <tbody>
+    {% for j in failed_jobs %}
+    <tr><td>{{ j.finished_at|datetime_fr }}</td><td>{{ j.kind }} {{ j.target_id }}</td><td>{{ j.error }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Journal</h2>
+{% if audit %}
+<table class="ledger">
+  <thead><tr><th scope="col">Quand</th><th scope="col">Qui</th><th scope="col">Action</th><th scope="col">Objet</th></tr></thead>
+  <tbody>
+    {% for e in audit %}
+    <tr><td>{{ e.ts|datetime_fr }}</td><td>{{ e.actor }}</td><td>{{ audit_labels.get(e.action, e.action) }}</td><td>{{ e.target }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Rien à signaler pour l'instant.</p>
+{% endif %}
+{% endblock %}

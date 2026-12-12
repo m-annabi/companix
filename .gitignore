@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Données et configuration locales : jamais dans le dépôt.
+# Le dossier de données vit hors du projet (%USERPROFILE%\companix-data par défaut).
+companix-data/
+/data/
+config.toml
+.env
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Aucun PDF dans le dépôt : un courrier réel ne doit jamais y entrer par mégarde.
+*.pdf

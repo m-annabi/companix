@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts %}
+{% block title %}À traiter{% endblock %}
+{% block content %}
+<div class="desk">
+  <section class="desk-main" aria-labelledby="titre-registre">
+    <h1 id="titre-registre">À traiter</h1>
+    {% if letters %}
+      <p class="lede">
+        {{ letters|length }} courrier{{ 's' if letters|length > 1 }}{% if urgent_count %}, dont {{ urgent_count }} urgent{{ 's' if urgent_count > 1 }}{% endif %}.
+      </p>
+      {{ parts.register(letters) }}
+    {% else %}
+      <p class="lede">Aucun courrier en attente.</p>
+      <p class="empty">Déposez le PDF d'un lot pour le découper et obtenir une fiche par courrier.</p>
+    {% endif %}
+  </section>
+
+  <aside class="desk-side">
+    {{ parts.dropzone(max_upload_mb) }}
+
+    {% if active_batches %}
+    <section aria-labelledby="titre-encours">
+      <h2 id="titre-encours">En cours</h2>
+      <ul class="plain">
+        {% for b in active_batches %}
+        <li data-poll="/api/v1/lots/{{ b.id }}">
+          <a href="/lots/{{ b.id }}">{{ b.filename }}</a>
+          <progress value="{{ b.progress_done }}" max="{{ b.progress_total or 1 }}">{{ b.progress_done }} sur {{ b.progress_total }}</progress>
+          <small data-poll-text>{{ b.progress_done }} page{{ 's' if b.progress_done > 1 }} sur {{ b.progress_total }}</small>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section aria-labelledby="titre-echeances">
+      <h2 id="titre-echeances">Échéances</h2>
+      {% if deadlines %}
+      <ul class="dues">
+        {% for d in deadlines %}
+        <li class="{{ d.due_date|due_class }}">
+          <time datetime="{{ d.due_date }}">{{ d.due_date|date_fr }}</time>
+          <a href="/courriers/{{ d.letter_id }}">{{ d.description or delai_labels.get(d.kind, 'Délai') }}</a>
+          <small>{{ d.due_date|relative_days }}{% if d.sender and d.sender not in d.description %}, {{ d.sender }}{% endif %}</small>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="aside-action"><a href="/echeances.ics">Télécharger pour l'agenda (.ics)</a></p>
+      {% else %}
+      <p class="empty">Aucune échéance ouverte.</p>
+      {% endif %}
+    </section>
+
+    {% if batches %}
+    <section aria-labelledby="titre-lots">
+      <h2 id="titre-lots">Derniers lots</h2>
+      <ul class="plain">
+        {% for b in batches %}
+        <li><a href="/lots/{{ b.id }}">{{ b.filename }}</a> <small>{{ b.received_at|date_fr }}, {{ b.page_count }} pages, {{ batch_status_labels.get(b.status)|lower }}</small></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

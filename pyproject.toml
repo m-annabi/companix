@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "companix"
+version = "0.1.0"
+description = "Secrétaire IA locale : découpe, lit et résume le courrier d'entreprise scanné, sans rien envoyer dans le cloud"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pypdfium2>=5.0",
+    "pypdf>=5.0",
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "pillow>=11.0",
+    "pydantic>=2.9",
+    "starlette>=1.0",
+    "uvicorn>=0.34",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.20",
+    "PyJWT[crypto]>=2.10",
+]
+
+[project.optional-dependencies]
+# Décodeur QR plus robuste qu'OpenCV sur les scans de mauvaise qualité.
+qr = ["zxing-cpp>=2.2"]
+# OCR de secours quand ni couche texte ni Ollama ne sont disponibles
+# (demande aussi le programme Tesseract installé sur la machine).
+tesseract = ["pytesseract>=0.3.10"]
+dev = ["pytest>=8", "reportlab>=4", "ruff>=0.6"]
+
+[project.scripts]
+companix = "companix.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+companix = ["web/templates/*.html", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = [
+    "E501",  # longueur de ligne : confiée au formateur (ruff format)
+    "S101",  # assert dans les tests
+    "S310",  # urllib : les URL viennent de la configuration locale
+    "S603",  # subprocess : commandes fixes
+    "S607",
+    "B008",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]

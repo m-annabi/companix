@@ -1,0 +1,108 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,qr,tesseract]"
+      - name: Style
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+      - name: Tests
+        run: pytest
+
+  installation-windows:
+    name: installation et service sous Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # Windows PowerShell 5.1 (« shell: powershell ») : celui d'un PC Windows ordinaire.
+      - name: Script d'installation
+        shell: powershell
+        run: |
+          .\scripts\install.ps1 -Yes -NoTask -Societe "Atelier Démo SA" -Email "moi@example.ch" -DataDir "$env:RUNNER_TEMP\companix-data"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Service sans console, dépôt d'un lot, arrêt
+        shell: powershell
+        env:
+          COMPANIX_OLLAMA_ENABLED: "0"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:COMPANIX_HOME = "$env:RUNNER_TEMP\companix-data"
+          $python = ".\.venv\Scripts\python.exe"
+          & $python -m pip install --quiet reportlab
+          & $python -m companix demo "$env:RUNNER_TEMP\demo.pdf"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          # Même lancement que la tâche planifiée : pythonw, sans console.
+          .\scripts\restart.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          $depot = curl.exe --silent --show-error --fail -F "fichier=@$env:RUNNER_TEMP\demo.pdf;type=application/pdf" http://127.0.0.1:8791/api/v1/lots
+          Write-Host "Dépôt : $depot"
+          $lot = $null
+          foreach ($i in 1..120) {
+              $lot = (curl.exe --silent --fail http://127.0.0.1:8791/api/v1/lots/1) | ConvertFrom-Json
+              if ($lot.statut -eq "pret" -and $lot.analyses_en_attente -eq 0) { break }
+              Start-Sleep -Milliseconds 500
+          }
+          Write-Host "Lot : $($lot.statut), $($lot.courriers.Count) courriers"
+          if ($lot.statut -ne "pret") { throw "le lot n'est pas prêt" }
+          if ($lot.courriers.Count -ne 5) { throw "5 courriers attendus" }
+          $montants = @($lot.courriers | Where-Object { $_.montant } | ForEach-Object { [double]$_.montant } | Sort-Object)
+          if ($montants.Count -ne 2 -or $montants[0] -ne 89.9 -or $montants[1] -ne 1949.75) { throw "montants des QR-factures inattendus : $montants" }
+
+          $page = curl.exe --silent --fail http://127.0.0.1:8791/
+          if (-not ($page -join "`n").Contains("5 courriers")) { throw "page d'accueil inattendue" }
+
+          # Une requête qui porte la marque du tunnel est refusée en mode local.
+          $code = curl.exe --silent --output NUL --write-out "%{http_code}" -H "Cf-Ray: test" http://127.0.0.1:8791/
+          if ($code -ne "403") { throw "le mode local devrait refuser une requête venue du tunnel (reçu $code)" }
+
+          .\scripts\restart.ps1 -StopOnly
+          Start-Sleep -Seconds 2
+          $encore = curl.exe --silent --output NUL --write-out "%{http_code}" --max-time 3 http://127.0.0.1:8791/
+          if ($encore -ne "000") { throw "le service devrait être arrêté (reçu $encore)" }
+          Write-Host "Service arrêté."
+          exit 0
+
+      - name: Journal du service
+        if: always()
+        shell: powershell
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\companix-data\logs" -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "--- $($_.Name)"
+              Get-Content $_.FullName -Tail 60
+          }

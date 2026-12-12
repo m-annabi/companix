@@ -1,0 +1,319 @@
+/* companix : registre du courrier.
+   Les polices sont celles que la norme QR-facture impose à la section paiement
+   (Helvetica, Arial, Liberation Sans) : aucune ressource externe n'est chargée.
+   Trois signes portent le sens : le tampon (reçu le), le bulletin (ce qui se paie),
+   les ciseaux (où un courrier finit). Seul le papier a une ombre. */
+
+:root {
+  --desk: #eef1f4;
+  --sheet: #ffffff;
+  --ink: #17212f;
+  --ink-soft: #566170;
+  --rule: #d0d6de;
+  --stamp: #2f3fa0;
+  --slip: #fcebd9;
+  --slip-ink: #a84a06;
+  --alert: #b3201e;
+  --done: #1c6e45;
+  --focus: #2f3fa0;
+  --font: "Helvetica Neue", Helvetica, "Arial Nova", Arial, "Liberation Sans", sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: #161b22;
+    --sheet: #1f2630;
+    --ink: #e7ebf0;
+    --ink-soft: #a3adba;
+    --rule: #36404d;
+    --stamp: #9ba8ff;
+    --slip: #3a2a19;
+    --slip-ink: #f0a765;
+    --alert: #ff8a80;
+    --done: #6fcf9b;
+    --focus: #9ba8ff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 1rem/1.45 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+a { color: var(--stamp); text-underline-offset: 0.15em; }
+a:hover { text-decoration-thickness: 2px; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 700; margin: 0 0 0.35rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.05rem; line-height: 1.25; font-weight: 700; margin: 2.2rem 0 0.6rem; }
+p { margin: 0 0 0.8rem; max-width: 72ch; }
+small { font-size: 0.8125rem; color: var(--ink-soft); }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* --- Barre ------------------------------------------------------------------------------- */
+
+.bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem;
+  padding: 0.7rem clamp(1rem, 4vw, 2.5rem);
+  background: var(--sheet); border-bottom: 1px solid var(--rule);
+}
+.brand { font-weight: 700; font-size: 1.15rem; color: var(--ink); text-decoration: none; letter-spacing: -0.02em; }
+.bar nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+.bar nav a { color: var(--ink); text-decoration: none; padding: 0.3rem 0; border-bottom: 3px solid transparent; }
+.bar nav a:hover { border-bottom-color: var(--rule); }
+.bar nav a[aria-current="page"] { border-bottom-color: var(--stamp); font-weight: 700; }
+.count {
+  display: inline-block; min-width: 1.4em; padding: 0 0.35em; border-radius: 0.7em;
+  background: var(--stamp); color: var(--sheet); font-size: 0.75rem; font-weight: 700; text-align: center;
+}
+.search { margin-left: auto; flex: 1 1 16rem; max-width: 24rem; }
+.search input { width: 100%; }
+
+main { padding: 1.75rem clamp(1rem, 4vw, 2.5rem) 3rem; max-width: 78rem; margin: 0 auto; }
+.foot {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem;
+  padding: 1rem clamp(1rem, 4vw, 2.5rem); max-width: 78rem; margin: 0 auto;
+  color: var(--ink-soft); font-size: 0.8125rem; border-top: 1px solid var(--rule);
+}
+
+/* --- Champs et boutons ------------------------------------------------------------------- */
+
+input[type="search"], input[type="text"], select, textarea {
+  font: inherit; color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: 3px; padding: 0.45rem 0.6rem;
+}
+textarea { width: 100%; resize: vertical; }
+
+button, .dropzone input::file-selector-button {
+  font: inherit; font-weight: 700; cursor: pointer;
+  color: var(--ink); background: var(--sheet);
+  border: 1.5px solid var(--ink); border-radius: 3px; padding: 0.45rem 0.9rem;
+}
+button:hover { background: var(--desk); }
+button.primary { background: var(--stamp); border-color: var(--stamp); color: var(--sheet); }
+button.primary:hover { filter: brightness(1.12); background: var(--stamp); }
+button.danger { background: var(--alert); border-color: var(--alert); color: var(--sheet); }
+button.quiet { border-color: transparent; font-weight: 400; color: var(--stamp); text-decoration: underline; padding-inline: 0.2rem; background: none; }
+button.copy { font-size: 0.75rem; font-weight: 400; padding: 0.1rem 0.45rem; border-width: 1px; border-color: var(--slip-ink); color: var(--slip-ink); background: transparent; }
+button[disabled] { opacity: 0.55; cursor: progress; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; margin: 0.9rem 0 0; }
+.inline { display: inline; }
+.quiet-link { margin-left: 1rem; color: var(--alert); }
+
+/* --- Messages ---------------------------------------------------------------------------- */
+
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+  max-width: none; margin: 0 0 1.25rem; padding: 0.7rem 0.9rem;
+  background: var(--sheet); border-left: 4px solid var(--stamp);
+}
+.notice p { margin: 0; flex: 1 1 24rem; }
+.notice-warn { border-left-color: var(--slip-ink); }
+.notice-error { border-left-color: var(--alert); }
+.empty { color: var(--ink-soft); }
+.hint { color: var(--ink-soft); font-size: 0.875rem; }
+.lede { font-size: 1.0625rem; color: var(--ink-soft); margin-bottom: 1.1rem; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.875rem; color: var(--ink-soft); margin-bottom: 0.9rem; }
+
+.tag {
+  display: inline-block; font-size: 0.75rem; line-height: 1.5; padding: 0 0.4rem;
+  border: 1px solid currentColor; border-radius: 2px; color: var(--ink-soft); white-space: nowrap; vertical-align: 0.08em;
+}
+.tag-alert { color: var(--alert); }
+.tag-done { color: var(--done); }
+.tag-check, .tag-slip { color: var(--slip-ink); }
+
+/* --- Tampon « reçu le » ------------------------------------------------------------------ */
+
+.stamp {
+  flex: none; align-self: flex-start; display: inline-block;
+  padding: 0.3rem 0.7rem; color: var(--stamp);
+  border: 2px solid var(--stamp); border-radius: 4px;
+  outline: 1px solid var(--stamp); outline-offset: 2px;
+  font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  transform: rotate(-2.5deg); opacity: 0.85; white-space: nowrap;
+}
+
+.page-head { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 1rem; }
+.page-head h1 { overflow-wrap: anywhere; }
+
+/* --- Bureau : registre + marge ----------------------------------------------------------- */
+
+.desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+@media (min-width: 62rem) { .desk { grid-template-columns: minmax(0, 1fr) 20rem; gap: 3rem; } }
+.desk-side h2:first-child, .desk-side section:first-child h2 { margin-top: 0; }
+.desk-side section { margin-top: 2rem; }
+
+.plain, .dues, .register, .points, .checks { list-style: none; margin: 0; padding: 0; }
+.plain li { padding: 0.45rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.plain li small { display: block; }
+.aside-action { margin-top: 0.7rem; font-size: 0.875rem; }
+progress { display: block; width: 100%; height: 0.5rem; margin: 0.4rem 0 0.2rem; accent-color: var(--stamp); }
+
+/* Registre du courrier : une ligne par pli, sur des filets, comme dans un cahier d'entrée. */
+.register { border-top: 2px solid var(--ink); }
+.entry {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15rem 1.25rem;
+  padding: 0.7rem 0 0.7rem 0.85rem; border-bottom: 1px solid var(--rule);
+  border-left: 4px solid transparent;
+}
+.entry-urgent { border-left-color: var(--alert); }
+.entry-done { color: var(--ink-soft); }
+.entry-main { display: grid; color: inherit; text-decoration: none; min-width: 0; }
+.entry-main:hover .entry-sender { text-decoration: underline; text-decoration-thickness: 2px; }
+.entry-sender { font-weight: 700; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.entry-subject { color: var(--ink-soft); overflow-wrap: anywhere; }
+.entry-kind { font-size: 0.875rem; color: var(--ink-soft); }
+.entry-amount { font-weight: 700; white-space: nowrap; }
+.entry-due { font-size: 0.875rem; }
+.entry-due small { display: block; }
+.late, .late small { color: var(--alert); font-weight: 700; }
+.soon { color: var(--slip-ink); }
+@media (min-width: 46rem) {
+  .entry { grid-template-columns: minmax(0, 1fr) 9.5rem 11.5rem; align-items: start; }
+  .entry-kind { grid-column: 1; }
+  .entry-amount { grid-column: 2; grid-row: 1; text-align: right; }
+  .entry-due { grid-column: 3; grid-row: 1 / span 2; }
+}
+
+/* Tableaux (lots, état, journal) */
+.ledger { width: 100%; border-collapse: collapse; border-top: 2px solid var(--ink); }
+.ledger th, .ledger td { text-align: left; vertical-align: top; padding: 0.55rem 1rem 0.55rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.ledger thead th { font-size: 0.8125rem; font-weight: 400; color: var(--ink-soft); }
+.ledger .num { text-align: right; }
+.checks-table th { width: 11rem; font-weight: 700; }
+@media (max-width: 40rem) {
+  .ledger thead { display: none; }
+  .ledger tr { display: block; padding: 0.5rem 0; border-bottom: 1px solid var(--rule); }
+  .ledger th, .ledger td { display: block; border: 0; padding: 0.1rem 0; width: auto; text-align: left; }
+  .ledger .num { text-align: left; }
+}
+
+/* Échéances */
+.dues li { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 0 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--rule); }
+.dues time { font-weight: 700; }
+.dues a { overflow-wrap: anywhere; }
+.dues small { grid-column: 2; }
+.dues-full small { display: block; grid-column: auto; }
+.dues-full q { display: block; color: var(--ink-soft); font-size: 0.875rem; margin-top: 0.2rem; }
+.dues-full form { grid-column: 2; }
+@media (min-width: 30rem) {
+  .dues-full li { grid-template-columns: 5.6rem minmax(0, 1fr) auto; align-items: start; }
+  .dues-full form { grid-column: 3; grid-row: 1; }
+}
+.due-closed { color: var(--ink-soft); }
+.due-closed time { text-decoration: line-through; font-weight: 400; }
+
+/* --- Dépôt d'un lot ---------------------------------------------------------------------- */
+
+.dropzone {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; padding: 1.1rem;
+  background: var(--sheet); border: 2px dashed var(--rule); border-radius: 4px;
+}
+.dropzone label { display: grid; gap: 0.25rem; }
+.dropzone label strong { font-size: 1.05rem; }
+.dropzone label span { color: var(--ink-soft); font-size: 0.875rem; }
+.dropzone input[type="file"] { font: inherit; font-size: 0.875rem; max-width: 100%; }
+.dropzone input::file-selector-button { font-weight: 400; border-width: 1px; margin-right: 0.6rem; }
+.dropzone.is-over { border-color: var(--stamp); background: color-mix(in srgb, var(--stamp) 7%, var(--sheet)); }
+.dropzone button { justify-self: start; }
+
+/* --- Découpage : la bande de pages et ses coups de ciseaux -------------------------------- */
+
+.strip { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 1.4rem; padding: 0.5rem 0 0.25rem; }
+.tile { margin: 0; padding: 0 0.3rem 0.45rem; border-bottom: 5px solid var(--ink); }
+.tile.alt { border-bottom-color: var(--stamp); }
+.tile img {
+  display: block; width: 8.25rem; height: auto; aspect-ratio: 210 / 297; object-fit: cover; object-position: top;
+  background: #fff; box-shadow: 0 1px 2px rgb(23 33 47 / 0.25), 0 4px 10px rgb(23 33 47 / 0.12);
+}
+.tile figcaption { font-size: 0.8125rem; color: var(--ink-soft); margin-top: 0.4rem; display: flex; gap: 0.35rem; align-items: center; }
+.tile-discarded { border-bottom-color: transparent; opacity: 0.55; }
+
+.cut { position: relative; flex: none; width: 1.9rem; cursor: pointer; display: flex; justify-content: center; }
+.cut input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cut-line { position: relative; width: 0; height: 100%; border-left: 2px dotted var(--rule); color: transparent; }
+.cut-line .scissors { position: absolute; top: -0.2rem; left: -10px; background: var(--desk); }
+.cut:hover .cut-line { border-left-color: var(--ink-soft); color: var(--ink-soft); }
+.cut input:checked + .cut-line { border-left: 2px dashed var(--ink); color: var(--ink); }
+.cut input:focus-visible + .cut-line { outline: 3px solid var(--focus); outline-offset: 6px; }
+.cut-unsure .cut-line { border-left-color: var(--slip-ink); }
+.cut-unsure input:checked + .cut-line { border-left-color: var(--slip-ink); color: var(--slip-ink); }
+.cut-unsure::after {
+  content: "?"; position: absolute; bottom: 0.2rem; left: 50%; transform: translateX(-50%);
+  width: 1.15rem; height: 1.15rem; border-radius: 50%; background: var(--slip-ink); color: var(--sheet);
+  font-size: 0.75rem; font-weight: 700; line-height: 1.15rem; text-align: center; pointer-events: none;
+}
+
+.progress { background: var(--sheet); padding: 1rem 1.1rem; border-left: 4px solid var(--stamp); max-width: 44rem; }
+.progress h2 { margin-top: 0; }
+.tools { margin-top: 2.5rem; padding-top: 0.25rem; border-top: 1px solid var(--rule); }
+.tools h2 { margin-top: 1.2rem; }
+
+/* --- Fiche d'un courrier ----------------------------------------------------------------- */
+
+.letter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+@media (min-width: 66rem) { .letter { grid-template-columns: minmax(0, 31rem) minmax(0, 1fr); gap: 3rem; align-items: start; } }
+.kind { color: var(--ink-soft); margin-bottom: 0.3rem; }
+.subject { font-size: 1.0625rem; margin: 0.2rem 0 0; }
+.summary { font-size: 1.0625rem; line-height: 1.5; }
+.points li, .checks li { position: relative; padding: 0.2rem 0 0.2rem 1.1rem; }
+.points li::before { content: ""; position: absolute; left: 0; top: 0.78em; width: 0.5rem; border-top: 2px solid var(--ink); }
+.checks li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 0.45rem; height: 0.45rem; background: var(--slip-ink); }
+.facts { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0; }
+.facts dt { color: var(--ink-soft); }
+.facts dd { margin: 0; }
+.follow { display: grid; gap: 0.5rem; max-width: 40rem; }
+.follow label { font-weight: 700; }
+.check { font-weight: 400 !important; display: flex; gap: 0.5rem; align-items: baseline; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin: 0.6rem 0 1.4rem; }
+
+/* Le bulletin : tout ce qui se paie, et rien d'autre, porte cette teinte et cette ligne de coupe. */
+.slip {
+  margin: 1.6rem 0; padding: 0.9rem 1.1rem 0.8rem;
+  background: var(--slip); border-top: 2px dashed var(--slip-ink);
+}
+.slip h2 { margin: 0 0 0.7rem; font-size: 0.95rem; display: flex; align-items: center; gap: 0.45rem; }
+.slip h2 .scissors { color: var(--slip-ink); margin-top: -1.55rem; margin-left: -0.3rem; background: var(--desk); border-radius: 50%; }
+.slip-grid { display: grid; gap: 0.9rem 1.5rem; }
+@media (min-width: 30rem) { .slip-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr); } }
+.slip-label, .slip-data dt { font-size: 0.75rem; font-weight: 700; }
+.slip-amount { display: grid; gap: 0.15rem; align-content: start; }
+.slip-amount strong { font-size: 1.6rem; line-height: 1.15; letter-spacing: -0.01em; white-space: nowrap; }
+.slip-data { margin: 0; }
+.slip-data dd { margin: 0 0 0.55rem; display: grid; }
+.copyable { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; font-weight: 700; }
+.slip-source { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--slip-ink); max-width: none; }
+
+/* Le papier : les pages elles-mêmes, seules à porter une ombre. */
+.paper { display: grid; gap: 1.5rem; }
+.sheet { margin: 0; }
+.sheet img {
+  display: block; width: 100%; height: auto; background: #fff;
+  box-shadow: 0 1px 2px rgb(23 33 47 / 0.25), 0 8px 24px rgb(23 33 47 / 0.14);
+}
+.sheet figcaption { font-size: 0.8125rem; color: var(--ink-soft); margin-top: 0.5rem; }
+@media (min-width: 66rem) { .paper { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding: 0.25rem 0.75rem 1rem 0.25rem; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cut-line, .dropzone { transition: border-color 120ms, background-color 120ms, color 120ms; }
+}
+
+@media print {
+  .bar, .foot, .tools, .dropzone, .cut, button { display: none !important; }
+  body { background: #fff; }
+}

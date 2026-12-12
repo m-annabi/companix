@@ -1,0 +1,48 @@
+{# Éléments partagés entre les pages. #}
+
+{% macro register(letters, back='/') %}
+<ol class="register">
+  {% for l in letters %}
+  <li class="entry{% if l.urgency == 'haute' and l.status == 'nouveau' %} entry-urgent{% endif %}{% if l.status != 'nouveau' %} entry-done{% endif %}">
+    <a class="entry-main" href="/courriers/{{ l.id }}">
+      <span class="entry-sender">{{ l.sender or 'Expéditeur non identifié' }}</span>
+      <span class="entry-subject">{{ l.subject or type_labels.get(l.doc_type, 'Courrier') }}</span>
+    </a>
+    <span class="entry-kind">
+      {{ type_labels.get(l.doc_type, 'Courrier') }}
+      {% if l.review == 'a_verifier' %}<span class="tag tag-check">découpage à vérifier</span>{% endif %}
+      {% if l.analysis_status != 'ok' %}<span class="tag">{{ analysis_labels.get(l.analysis_status)|lower }}</span>{% endif %}
+      {% if l.status != 'nouveau' %}<span class="tag tag-done">{{ status_labels.get(l.status)|lower }}</span>{% endif %}
+    </span>
+    <span class="entry-amount">
+      {% if l.amount %}{{ l.amount|amount(l.currency) }}{% if l.paid %} <span class="tag tag-done">payé</span>{% endif %}{% endif %}
+    </span>
+    <span class="entry-due {{ l.next_due|due_class }}">
+      {% if l.next_deadline %}
+        {{ delai_labels.get(l.next_deadline.kind, 'Délai') }} le {{ l.next_due|date_fr }}
+        <small>{{ l.next_due|relative_days }}</small>
+      {% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{% macro dropzone(max_upload_mb) %}
+<form class="dropzone" action="/lots" method="post" enctype="multipart/form-data" data-dropzone>
+  <label for="fichier">
+    <strong>Déposer un lot</strong>
+    <span data-dropzone-hint>Glisser ici le PDF du lot de courrier scanné, ou choisir un fichier ({{ max_upload_mb }} Mo au plus).</span>
+  </label>
+  <input id="fichier" name="fichier" type="file" accept="application/pdf,.pdf" required>
+  <button type="submit">Déposer le lot</button>
+</form>
+{% endmacro %}
+
+{% macro scissors() %}
+<svg class="scissors" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+  <circle cx="6" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+  <circle cx="6" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+  <path d="M8.6 7.6 20 19M8.6 16.4 20 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+</svg>
+{% endmacro %}

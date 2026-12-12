@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts %}
+{% block title %}Lots{% endblock %}
+{% block content %}
+<div class="desk">
+  <section class="desk-main" aria-labelledby="titre-lots">
+    <h1 id="titre-lots">Lots reçus</h1>
+    {% if batches %}
+    <table class="ledger">
+      <thead>
+        <tr><th scope="col">Fichier</th><th scope="col">Reçu le</th><th scope="col" class="num">Pages</th><th scope="col" class="num">Courriers</th><th scope="col">État</th></tr>
+      </thead>
+      <tbody>
+        {% for b in batches %}
+        <tr>
+          <th scope="row"><a href="/lots/{{ b.id }}">{{ b.filename }}</a></th>
+          <td>{{ b.received_at|datetime_fr }}</td>
+          <td class="num">{{ b.page_count }}</td>
+          <td class="num">{{ b.letter_count }}</td>
+          <td>
+            {% if b.status == 'erreur' %}<span class="tag tag-alert">erreur</span>
+            {% elif b.status != 'pret' %}{{ batch_status_labels.get(b.status) }}
+            {% elif b.reviewed_at %}<span class="tag tag-done">découpage validé</span>
+            {% elif b.review_count %}<span class="tag tag-check">{{ b.review_count }} à vérifier</span>
+            {% else %}Prêt{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="lede">Aucun lot pour l'instant.</p>
+    <p class="empty">Un lot est un PDF qui réunit plusieurs courriers scannés à la suite.</p>
+    {% endif %}
+  </section>
+  <aside class="desk-side">
+    {{ parts.dropzone(max_upload_mb) }}
+  </aside>
+</div>
+{% endblock %}

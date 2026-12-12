@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts %}
+{% block title %}{{ letter.title }}{% endblock %}
+{% block content %}
+{% set a = letter.analysis %}
+<p class="crumbs">
+  <a href="/lots/{{ batch.id }}">{{ batch.filename }}</a>
+  <span>courrier {{ letter.ordinal }} sur {{ sibling_count }}</span>
+  {% if previous %}<a href="/courriers/{{ previous.id }}" rel="prev">Précédent</a>{% endif %}
+  {% if following %}<a href="/courriers/{{ following.id }}" rel="next">Suivant</a>{% endif %}
+</p>
+
+<div class="letter">
+  <article class="fiche" aria-labelledby="titre-courrier">
+    <header class="page-head">
+      <div>
+        <p class="kind">
+          {{ type_labels.get(letter.doc_type, 'Courrier') }}{% if letter.doc_date %} du {{ letter.doc_date|date_fr }}{% endif %}
+          {% if letter.urgency == 'haute' and letter.status == 'nouveau' %}<span class="tag tag-alert">urgent</span>{% endif %}
+          {% if letter.status != 'nouveau' %}<span class="tag tag-done">{{ status_labels.get(letter.status)|lower }}</span>{% endif %}
+        </p>
+        <h1 id="titre-courrier">{{ letter.sender or 'Expéditeur non identifié' }}</h1>
+        {% if letter.subject %}<p class="subject">{{ letter.subject }}</p>{% endif %}
+      </div>
+      <span class="stamp">Reçu le {{ batch.received_at|date_fr }}</span>
+    </header>
+
+    {% if letter.analysis_status == 'en_attente' %}
+    <p class="notice" data-poll="/api/v1/courriers/{{ letter.id }}" data-poll-reload data-poll-letter>La fiche est en cours de rédaction par le modèle.</p>
+    {% elif letter.analysis_status != 'ok' %}
+    <form class="notice notice-warn" action="/courriers/{{ letter.id }}/analyser" method="post">
+      <p>{{ analysis_labels.get(letter.analysis_status) }}{% if letter.analysis_error %} : {{ letter.analysis_error }}{% endif %}.</p>
+      <button type="submit">Relancer l'analyse</button>
+    </form>
+    {% endif %}
+
+    {% if letter.summary %}<p class="summary">{{ letter.summary }}</p>{% endif %}
+    {% if a.points_cles %}
+    <ul class="points">{% for p in a.points_cles %}<li>{{ p }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    {% if letter.amount or letter.qr %}
+    <section class="slip" aria-labelledby="titre-paiement">
+      <h2 id="titre-paiement">{{ parts.scissors() }} Section paiement</h2>
+      <div class="slip-grid">
+        <div class="slip-amount">
+          <span class="slip-label">Montant</span>
+          {% if letter.amount %}
+          <strong>{{ letter.amount|amount(letter.currency) }}</strong>
+          {% else %}<strong>montant libre</strong>{% endif %}
+          {% if letter.due_date %}
+          <span class="{{ letter.due_date|due_class if not letter.paid }}">à payer le {{ letter.due_date|date_fr }} <small>{{ letter.due_date|relative_days if not letter.paid }}</small></span>
+          {% endif %}
+          {% if letter.paid %}<span class="tag tag-done">payé</span>{% endif %}
+        </div>
+        {% if letter.qr %}
+        {% set q = letter.qr %}
+        <dl class="slip-data">
+          <dt>Compte / Payable à</dt>
+          <dd>
+            <span class="copyable">{{ q.iban_formatted }} <button type="button" class="copy" data-copy="{{ q.iban }}">Copier</button></span>
+            {% for line in q.creditor.display_lines() %}<span>{{ line }}</span>{% endfor %}
+          </dd>
+          {% if q.reference %}
+          <dt>Référence</dt>
+          <dd><span class="copyable">{{ q.reference_formatted }} <button type="button" class="copy" data-copy="{{ q.reference }}">Copier</button></span></dd>
+          {% endif %}
+          {% if q.message %}<dt>Informations supplémentaires</dt><dd>{{ q.message }}</dd>{% endif %}
+          {% if q.swico and q.swico.invoice_number %}<dt>Facture</dt><dd>n° {{ q.swico.invoice_number }}{% if q.swico.invoice_date %} du {{ q.swico.invoice_date|date_fr }}{% endif %}</dd>{% endif %}
+        </dl>
+        {% elif a.iban or a.reference_paiement %}
+        <dl class="slip-data">
+          {% if a.iban %}<dt>Compte</dt><dd><span class="copyable">{{ a.iban }} <button type="button" class="copy" data-copy="{{ a.iban }}">Copier</button></span></dd>{% endif %}
+          {% if a.reference_paiement %}<dt>Référence</dt><dd><span class="copyable">{{ a.reference_paiement }} <button type="button" class="copy" data-copy="{{ a.reference_paiement }}">Copier</button></span></dd>{% endif %}
+        </dl>
+        {% endif %}
+      </div>
+      <p class="slip-source">
+        {% if letter.qr and letter.qr.valid %}Lu dans le code QR, contrôles réussis (IBAN, référence).
+        {% elif letter.qr %}Lu dans le code QR, mais un contrôle a échoué : {{ letter.qr.errors|join(' ; ') }}.
+        {% else %}Lu par le modèle dans le texte, sans code QR : à vérifier sur le document.{% endif %}
+      </p>
+    </section>
+    {% endif %}
+
+    {% if deadlines %}
+    <section aria-labelledby="titre-delais">
+      <h2 id="titre-delais">Délais</h2>
+      <ul class="dues dues-full">
+        {% for d in deadlines %}
+        <li class="{{ d.due_date|due_class if d.status == 'ouvert' }}{% if d.status != 'ouvert' %} due-closed{% endif %}">
+          <time datetime="{{ d.due_date }}">{{ d.due_date|date_fr }}</time>
+          <span>
+            {{ d.description or delai_labels.get(d.kind, 'Délai') }}
+            {% if d.evidence %}<q>{{ d.evidence }}</q>{% endif %}
+            <small>{{ delai_labels.get(d.kind, 'Délai') }}{% if d.status == 'ouvert' %}, {{ d.due_date|relative_days }}{% endif %}, source : {{ source_labels.get(d.source, d.source) }}</small>
+          </span>
+          <form action="/echeances/{{ d.id }}/statut" method="post">
+            <input type="hidden" name="statut" value="{{ 'ouvert' if d.status != 'ouvert' else 'fait' }}">
+            <button type="submit" class="quiet">{{ 'Rouvrir' if d.status != 'ouvert' else 'Marquer comme fait' }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if a.actions %}
+    <section aria-labelledby="titre-actions">
+      <h2 id="titre-actions">À faire</h2>
+      <ul class="points">
+        {% for act in a.actions %}<li>{{ act.description }}{% if act.date_limite %} <small>avant le {{ act.date_limite|date_fr }}</small>{% endif %}</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if a.fiscalite and a.fiscalite.concerne_fiscalite %}
+    <section aria-labelledby="titre-fiscalite">
+      <h2 id="titre-fiscalite">Fiscalité</h2>
+      <dl class="facts">
+        {% if a.fiscalite.impot %}<dt>Impôt ou cotisation</dt><dd>{{ a.fiscalite.impot }}</dd>{% endif %}
+        {% if a.fiscalite.periode %}<dt>Période</dt><dd>{{ a.fiscalite.periode }}</dd>{% endif %}
+        {% if a.fiscalite.autorite %}<dt>Autorité</dt><dd>{{ a.fiscalite.autorite }}</dd>{% endif %}
+        {% if a.fiscalite.remarque %}<dt>Remarque</dt><dd>{{ a.fiscalite.remarque }}</dd>{% endif %}
+      </dl>
+    </section>
+    {% endif %}
+
+    {% if letter.flags or letter.review == 'a_verifier' %}
+    <section aria-labelledby="titre-controles">
+      <h2 id="titre-controles">Points de contrôle</h2>
+      <ul class="checks">
+        {% if letter.review == 'a_verifier' %}
+        <li>Découpage incertain (confiance {{ letter.confidence|percent }}) : <a href="/lots/{{ batch.id }}">vérifier les pages du lot</a>.</li>
+        {% endif %}
+        {% for f in letter.flags %}<li>{{ flag_labels.get(f, f) }}.</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="tools" aria-labelledby="titre-suite">
+      <h2 id="titre-suite">Suite donnée</h2>
+      <form action="/courriers/{{ letter.id }}/statut" method="post" class="follow">
+        <label for="note">Note</label>
+        <textarea id="note" name="note" rows="2" placeholder="Payé par e-banking le…, transmis à la fiduciaire…">{{ letter.note }}</textarea>
+        <div class="actions">
+          {% if letter.status == 'nouveau' %}
+          <button type="submit" name="statut" value="traite" class="primary">Marquer comme traité</button>
+          {% else %}
+          <button type="submit" name="statut" value="nouveau">Remettre à traiter</button>
+          {% endif %}
+          {% if letter.amount %}
+          <button type="submit" name="paye" value="{{ 0 if letter.paid else 1 }}">{{ 'Annuler le paiement' if letter.paid else 'Marquer comme payé' }}</button>
+          {% endif %}
+          <button type="submit" class="quiet">Enregistrer la note</button>
+          {% if letter.status != 'archive' %}<button type="submit" name="statut" value="archive" class="quiet">Archiver</button>{% endif %}
+        </div>
+      </form>
+      <p>
+        <a href="/courriers/{{ letter.id }}/pdf">Télécharger le PDF du courrier</a>
+        <small>{{ pages|length }} page{{ 's' if pages|length > 1 }}{% if letter.model %}, fiche rédigée par {{ letter.model }}{% endif %}</small>
+      </p>
+      {% if letter.analysis_status == 'ok' %}
+      <form action="/courriers/{{ letter.id }}/analyser" method="post" class="inline"><button type="submit" class="quiet">Refaire la fiche</button></form>
+      {% endif %}
+    </section>
+  </article>
+
+  <div class="paper" aria-label="Pages du courrier">
+    {% for p in pages %}
+    <figure class="sheet">
+      <a href="/pages/{{ p.id }}/image" target="_blank" rel="noopener">
+        <img src="/pages/{{ p.id }}/image" alt="Page {{ loop.index }} du courrier" loading="{{ 'eager' if loop.first else 'lazy' }}" width="1240" height="1754">
+      </a>
+      <figcaption>Page {{ loop.index }} sur {{ pages|length }} (page {{ p.idx + 1 }} du lot), texte lu par : {{ text_source_labels.get(p.text_source, p.text_source) }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

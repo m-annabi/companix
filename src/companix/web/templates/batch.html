@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts %}
+{% block title %}{{ batch.filename }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/lots">Lots</a></p>
+<header class="page-head">
+  <div>
+    <h1>{{ batch.filename }}</h1>
+    <p class="lede">
+      {{ batch.page_count }} page{{ 's' if batch.page_count > 1 }}{% if letters %}, {{ letters|length }} courrier{{ 's' if letters|length > 1 }}{% endif %}.
+      {% if batch.reviewed_at %}Découpage validé le {{ batch.reviewed_at|datetime_fr }}.{% endif %}
+    </p>
+  </div>
+  <span class="stamp">Reçu le {{ batch.received_at|date_fr }}</span>
+</header>
+
+{% if processing %}
+<section class="progress" data-poll="/api/v1/lots/{{ batch.id }}" data-poll-reload>
+  <h2>Traitement en cours</h2>
+  <progress value="{{ batch.progress_done }}" max="{{ batch.progress_total or 1 }}">{{ batch.progress_done }} sur {{ batch.progress_total }}</progress>
+  <p data-poll-text>
+    {% if batch.status == 'en_file' %}En attente de son tour.{% else %}{{ batch.progress_done }} page{{ 's' if batch.progress_done > 1 }} sur {{ batch.progress_total }}, {{ stage_labels.get(batch.stage, batch.stage) }}.{% endif %}
+  </p>
+  <p class="hint">La page se met à jour seule. Vous pouvez la fermer : le traitement continue sur le PC.</p>
+</section>
+{% elif batch.status == 'erreur' %}
+<section class="notice notice-error" role="alert">
+  <p><strong>Le traitement s'est arrêté.</strong> {{ batch.error }}</p>
+  <form action="/lots/{{ batch.id }}/retraiter" method="post"><button type="submit">Relancer le traitement</button></form>
+</section>
+{% else %}
+
+{% if pending_analysis %}
+<p class="notice" data-poll="/api/v1/lots/{{ batch.id }}" data-poll-reload data-poll-pending="{{ pending_analysis }}">
+  Analyse en cours : {{ pending_analysis }} courrier{{ 's' if pending_analysis > 1 }} en attente de sa fiche.
+</p>
+{% endif %}
+{% if failed_analysis %}
+<form class="notice notice-warn" action="/lots/{{ batch.id }}/analyser" method="post">
+  <p>{{ failed_analysis }} courrier{{ 's' if failed_analysis > 1 }} sans fiche : le modèle n'a pas répondu. Les QR-factures et le découpage restent valables.</p>
+  <button type="submit">Relancer l'analyse</button>
+</form>
+{% endif %}
+{% if no_text_count %}
+<form class="notice notice-warn" action="/lots/{{ batch.id }}/retraiter" method="post">
+  <p>{{ no_text_count }} page{{ 's' if no_text_count > 1 }} sans texte lu (modèle de vision indisponible et pas d'OCR de secours). Le découpage s'appuie alors sur peu d'indices.</p>
+  <button type="submit">Relire les pages</button>
+</form>
+{% endif %}
+
+<section aria-labelledby="titre-decoupage">
+  <h2 id="titre-decoupage">Découpage</h2>
+  <p class="hint">
+    Les ciseaux marquent la fin d'un courrier. Cliquez entre deux pages pour couper ou recoller, puis validez.
+    {% if uncertain_count and not batch.reviewed_at %}<strong>{{ uncertain_count }} transition{{ 's' if uncertain_count > 1 }} incertaine{{ 's' if uncertain_count > 1 }}</strong>, en orange.{% endif %}
+  </p>
+  <form action="/lots/{{ batch.id }}/decoupage" method="post" data-cut-editor>
+    <div class="strip">
+      {% set ns = namespace(first=true) %}
+      {% for t in tiles %}
+        {% if not t.discarded %}
+          {% if not ns.first %}
+          {% set tr = t.transition %}
+          <label class="cut{% if tr and tr.confidence < auto_threshold and tr.source != 'humain' %} cut-unsure{% endif %}"
+                 title="{% if tr %}{% for v in tr.votes %}{{ 'Nouveau courrier' if v.vote == 'nouveau' else 'Même courrier' }} : {{ v.reason }}&#10;{% endfor %}Confiance {{ tr.confidence|percent }}{% endif %}">
+            <input type="checkbox" name="coupe" value="{{ t.idx }}" {% if tr and tr.boundary %}checked{% endif %}>
+            <span class="cut-line">{{ parts.scissors() }}</span>
+            <span class="visually-hidden">Couper avant la page {{ t.number }}</span>
+          </label>
+          {% endif %}
+          {% set ns.first = false %}
+        {% endif %}
+        <figure class="tile{% if t.discarded %} tile-discarded{% endif %}" {% if not t.discarded %}data-page{% endif %}>
+          <a href="/pages/{{ t.id }}/image" target="_blank" rel="noopener">
+            <img src="/pages/{{ t.id }}/image?t=1" alt="Page {{ t.number }}" loading="lazy" width="132" height="187">
+          </a>
+          <figcaption>
+            {{ t.number }}
+            {% if t.blank %}<span class="tag">blanche</span>{% elif t.discarded %}<span class="tag">écartée</span>{% endif %}
+            {% if t.has_qr %}<span class="tag tag-slip">QR</span>{% endif %}
+          </figcaption>
+        </figure>
+      {% endfor %}
+    </div>
+    <p class="actions">
+      <button type="submit" class="primary">Valider le découpage</button>
+      <span class="hint" data-cut-count></span>
+    </p>
+  </form>
+</section>
+
+<section aria-labelledby="titre-courriers">
+  <h2 id="titre-courriers">Courriers du lot</h2>
+  {% if letters %}{{ parts.register(letters) }}{% else %}<p class="empty">Aucun courrier dans ce lot.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="tools" aria-labelledby="titre-outils">
+  <h2 id="titre-outils">Fichier d'origine</h2>
+  <p>
+    <a href="/lots/{{ batch.id }}/original">Télécharger le PDF d'origine</a>
+    <small>empreinte SHA-256 {{ batch.sha256[:16] }}…, {{ (batch.size_bytes / 1048576)|round(1) }} Mo</small>
+  </p>
+  {% if not processing %}
+  <form action="/lots/{{ batch.id }}/retraiter" method="post" class="inline">
+    <button type="submit" class="quiet">Refaire la lecture et le découpage</button>
+  </form>
+  <a class="quiet-link" href="/lots/{{ batch.id }}/supprimer">Supprimer ce lot</a>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Supprimer {{ batch.filename }}{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/lots/{{ batch.id }}">{{ batch.filename }}</a></p>
+<h1>Supprimer ce lot ?</h1>
+<p class="lede">
+  {{ batch.filename }}, reçu le {{ batch.received_at|date_fr }} : {{ batch.page_count }} page{{ 's' if batch.page_count > 1 }} et
+  {{ letter_count }} courrier{{ 's' if letter_count > 1 }}.
+</p>
+<p>Le PDF d'origine, les courriers découpés, leurs fiches et leurs échéances seront effacés du PC. Cette suppression est définitive : gardez une copie du PDF si le courrier doit être conservé.</p>
+<form action="/lots/{{ batch.id }}/supprimer" method="post" class="follow">
+  <label class="check"><input type="checkbox" name="confirmer" value="oui" required> Je confirme la suppression définitive de ce lot.</label>
+  <div class="actions">
+    <button type="submit" class="danger">Supprimer le lot</button>
+    <a href="/lots/{{ batch.id }}">Annuler</a>
+  </div>
+</form>
+{% endblock %}

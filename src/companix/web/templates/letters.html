@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_parts.html" as parts %}
+{% block title %}{% if query %}Recherche : {{ query }}{% else %}Courriers{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if query %}Recherche : « {{ query }} »{% else %}Courriers{% endif %}</h1>
+
+{% if not query %}
+<form class="filters" action="/courriers" method="get">
+  <label for="statut">État</label>
+  <select id="statut" name="statut">
+    <option value="tous" {% if status not in status_labels %}selected{% endif %}>Tous</option>
+    {% for key, label in status_labels.items() %}<option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label for="type">Type</label>
+  <select id="type" name="type">
+    <option value="">Tous</option>
+    {% for key, label in type_labels.items() %}<option value="{{ key }}" {% if doc_type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label class="check"><input type="checkbox" name="verifier" value="1" {% if review %}checked{% endif %}> Découpage à vérifier</label>
+  <button type="submit">Filtrer</button>
+</form>
+{% endif %}
+
+{% if letters %}
+<p class="lede">{{ letters|length }} courrier{{ 's' if letters|length > 1 }}.</p>
+{{ parts.register(letters) }}
+{% elif query %}
+<p class="empty">Aucun courrier ne contient « {{ query }} ». La recherche porte sur l'expéditeur, l'objet, le résumé et le texte lu.</p>
+{% else %}
+<p class="empty">Aucun courrier ne correspond à ces filtres.</p>
+{% endif %}
+{% endblock %}

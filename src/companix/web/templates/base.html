@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}Courrier{% endblock %} · companix</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ version }}">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/">companix</a>
+  <nav aria-label="Navigation principale">
+    <a href="/" {% if nav == 'todo' %}aria-current="page"{% endif %}>À traiter{% if todo_count %} <span class="count">{{ todo_count }}</span>{% endif %}</a>
+    <a href="/lots" {% if nav == 'lots' %}aria-current="page"{% endif %}>Lots</a>
+    <a href="/courriers?statut=tous" {% if nav == 'courriers' %}aria-current="page"{% endif %}>Courriers</a>
+    <a href="/etat" {% if nav == 'etat' %}aria-current="page"{% endif %}>État</a>
+  </nav>
+  <form class="search" action="/courriers" method="get" role="search">
+    <label class="visually-hidden" for="q">Rechercher dans le courrier</label>
+    <input id="q" name="q" type="search" placeholder="Rechercher un expéditeur, un montant, un mot" value="{{ query|default('') }}">
+  </form>
+</header>
+
+<main>
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
+  {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="foot">
+  <span>companix {{ version }}</span>
+  <span>{% if identity.kind == 'local' %}Accès local, sans connexion{% else %}Connecté : {{ identity.name }}{% endif %}</span>
+</footer>
+</body>
+</html>
