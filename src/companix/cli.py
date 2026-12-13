@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import logging
 import logging.handlers
@@ -108,6 +109,22 @@ def _port_in_use(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.5)
         return sock.connect_ex((host if host != "localhost" else "127.0.0.1", port)) == 0
+
+
+def _loopback_resolution(host: str) -> tuple[bool, str]:
+    """Le nom désigne-t-il ce PC ? Le tunnel résout le nom privé ici, avec le résolveur de Windows."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False, "nom introuvable sur ce PC"
+    addresses = sorted({str(info[4][0]) for info in infos})
+    try:
+        loopback = bool(addresses) and all(
+            ipaddress.ip_address(a.split("%")[0]).is_loopback for a in addresses
+        )
+    except ValueError:
+        loopback = False
+    return loopback, ", ".join(addresses) or "aucune adresse"
 
 
 def _try_model(client) -> int:
@@ -243,6 +260,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001 - diagnostic : toute erreur est affichée
             _say(f"{FAIL} Cloudflare Access : clés injoignables sur {config.cf_certs_url} ({exc}).")
             failures += 1
+    elif server.auth_mode == "prive" and not problems:
+        _say(
+            f"{OK} Accès par le réseau privé Cloudflare : http://{server.private_host}:{server.port} "
+            "(appareils inscrits, application Cloudflare One)."
+        )
+        points_here, detail = _loopback_resolution(server.private_host)
+        if points_here:
+            _say(f"{OK} {server.private_host} désigne bien ce PC ({detail}).")
+        else:
+            _say(
+                f"{WARN} {server.private_host} ne désigne pas ce PC ({detail}) : le tunnel ne trouvera pas "
+                "companix. Lancer scripts\\hosts.ps1 (droits d'administrateur)."
+            )
     elif server.auth_mode == "local":
         _say(
             f"{OK} Accès local seulement (http://127.0.0.1:{server.port}). Accès distant : docs/cloudflare.md."
@@ -471,6 +501,24 @@ def cmd_cloudflare(args: argparse.Namespace) -> int:
         update_config_file(config.config_path, "server", {"auth_mode": "local"})
         _say(f"{OK} Mode local rétabli. Redémarrer companix.")
         return 0
+    if args.action == "prive":
+        server = config.server
+        server.auth_mode = "prive"
+        server.private_host = normalize_host(args.hote)
+        problems = config.problems()
+        for problem in problems:
+            _say(f"{FAIL} {problem}")
+        if problems:
+            _say("Rien n'a été modifié.")
+            return 2
+        update_config_file(
+            config.config_path, "server", {"auth_mode": "prive", "private_host": server.private_host}
+        )
+        _say(
+            f"{OK} Accès par le réseau privé Cloudflare configuré : http://{server.private_host}:{server.port}"
+        )
+        _say("Redémarrer companix, puis `companix cloudflare verifier`.")
+        return 0
     if args.action == "activer":
         server = config.server
         server.auth_mode = "cloudflare"
@@ -504,14 +552,32 @@ def cmd_cloudflare(args: argparse.Namespace) -> int:
     # verifier
     from companix.web.auth import fetch_jwks
 
-    if config.server.auth_mode != "cloudflare":
-        _say(f"{WARN} Mode local : l'accès distant n'est pas activé (`companix cloudflare activer …`).")
+    if config.server.auth_mode == "local":
+        _say(
+            f"{WARN} Mode local : l'accès distant n'est pas activé "
+            "(`companix cloudflare prive …` ou `companix cloudflare activer …`)."
+        )
         return 1
     problems = config.problems()
     for problem in problems:
         _say(f"{FAIL} {problem}")
     if problems:
         return 2
+    if config.server.auth_mode == "prive":
+        server = config.server
+        points_here, detail = _loopback_resolution(server.private_host)
+        if not points_here:
+            _say(
+                f"{FAIL} {server.private_host} ne désigne pas ce PC ({detail}) : le tunnel ne trouvera pas "
+                "companix. Lancer scripts\\hosts.ps1 (droits d'administrateur)."
+            )
+            return 1
+        _say(f"{OK} {server.private_host} désigne bien ce PC ({detail}).")
+        _say(
+            "Dernier contrôle, depuis un appareil inscrit, application Cloudflare One connectée : "
+            f"ouvrir http://{server.private_host}:{server.port}/"
+        )
+        return 0
     try:
         keys = fetch_jwks(config.cf_certs_url).get("keys", [])
     except Exception as exc:  # noqa: BLE001 - diagnostic
@@ -588,9 +654,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scan", action="store_true", help="pages en image, sans couche texte")
     p.set_defaults(func=cmd_demo)
 
-    p = sub.add_parser("cloudflare", help="activer ou vérifier l'accès distant par Cloudflare Access")
+    p = sub.add_parser("cloudflare", help="activer ou vérifier l'accès distant par Cloudflare")
     csub = p.add_subparsers(dest="action", required=True, metavar="action")
-    c = csub.add_parser("activer", help="exiger un jeton Cloudflare Access sur chaque requête")
+    c = csub.add_parser("prive", help="répondre sous un nom privé, par le réseau privé Cloudflare")
+    c.add_argument("--hote", default="companix.internal", help="nom privé (défaut : companix.internal)")
+    c = csub.add_parser(
+        "activer", help="adresse publique : exiger un jeton Cloudflare Access sur chaque requête"
+    )
     c.add_argument(
         "--equipe", required=True, help="domaine d'équipe (ex. monequipe ou monequipe.cloudflareaccess.com)"
     )
@@ -599,7 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--email", action="append", help="adresse autorisée (répétable ; défaut : celles de la configuration)"
     )
-    csub.add_parser("verifier", help="contrôler la configuration et joindre les clés publiques")
+    csub.add_parser("verifier", help="contrôler la configuration de l'accès distant")
     csub.add_parser("desactiver", help="revenir au mode local")
     p.set_defaults(func=cmd_cloudflare)
 

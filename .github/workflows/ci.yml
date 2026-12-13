@@ -114,6 +114,48 @@ jobs:
           Write-Host "Service arrete."
           exit 0
 
+      # Nom prive : le fichier hosts fait designer ce PC par le nom, companix repond sous ce nom
+      # et continue de refuser ce que marque le reseau public.
+      - name: Mode prive (fichier hosts, nom prive)
+        shell: powershell
+        env:
+          COMPANIX_OLLAMA_ENABLED: "0"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:COMPANIX_HOME = "$env:RUNNER_TEMP\companix-data"
+          $python = ".\.venv\Scripts\python.exe"
+          $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+          foreach ($pass in 1..2) {
+              .\scripts\hosts.ps1
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $lines = @(Select-String -Path $hosts -Pattern "companix\.internal")
+          if ($lines.Count -ne 1) { throw "une seule ligne attendue dans hosts, trouve $($lines.Count)" }
+          & $python -m companix cloudflare prive
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $python -m companix cloudflare verifier
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\scripts\restart.ps1
+          if ($LASTEXITCODE -ne 0) {
+              Unregister-ScheduledTask -TaskName "companix" -Confirm:$false -ErrorAction SilentlyContinue
+              .\scripts\restart.ps1
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $etat = (curl.exe --silent --fail http://companix.internal:8791/api/v1/etat) | ConvertFrom-Json
+          if ($etat.auth_mode -ne "prive" -or $etat.private_host -ne "companix.internal") { throw "etat inattendu" }
+          $code = curl.exe --silent --output NUL --write-out "%{http_code}" http://127.0.0.1:8791/
+          if ($code -ne "200") { throw "l'acces local devrait rester ouvert (recu $code)" }
+          $code = curl.exe --silent --output NUL --write-out "%{http_code}" -H "Cf-Ray: test" http://companix.internal:8791/
+          if ($code -ne "403") { throw "le mode prive devrait refuser le reseau public (recu $code)" }
+          $code = curl.exe --silent --output NUL --write-out "%{http_code}" -H "Host: autre.internal:8791" http://127.0.0.1:8791/
+          if ($code -ne "421") { throw "un autre nom devrait etre refuse (recu $code)" }
+          .\scripts\restart.ps1 -StopOnly
+          .\scripts\hosts.ps1 -Retirer
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (@(Select-String -Path $hosts -Pattern "companix\.internal").Count -ne 0) { throw "la ligne devrait etre retiree" }
+          Write-Host "Mode prive : OK"
+          exit 0
+
       - name: Journal du service
         if: always()
         shell: powershell

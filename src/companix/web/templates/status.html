@@ -37,6 +37,8 @@
       <td>
         {% if state.auth_mode == 'cloudflare' %}
         <span class="tag tag-done">Cloudflare Access</span> {{ state.public_host }}, adresses autorisées : {{ config.server.allowed_emails|join(', ') }}.
+        {% elif state.auth_mode == 'prive' %}
+        <span class="tag tag-done">réseau privé Cloudflare</span> http://{{ state.private_host }}:{{ config.server.port }}, depuis les appareils inscrits (application Cloudflare One). Aucune adresse publique.
         {% else %}
         <span class="tag">local</span> Le service n'est joignable que depuis ce PC. Accès distant : voir docs/cloudflare.md.
         {% endif %}

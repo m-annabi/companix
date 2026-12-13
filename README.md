@@ -25,8 +25,9 @@ rédigées quand le modèle revient.
 
 ## Principes
 
-- **Local.** Le serveur n'écoute que sur `127.0.0.1`. L'accès distant passe par un tunnel Cloudflare
-  protégé par Cloudflare Access, et le jeton d'accès est vérifié une seconde fois par companix.
+- **Local.** Le serveur n'écoute que sur `127.0.0.1`. L'accès distant passe par un tunnel Cloudflare :
+  soit une adresse publique protégée par Cloudflare Access, dont companix revérifie le jeton, soit un
+  nom privé réservé aux appareils inscrits, sans nom de domaine.
 - **Déterminisme d'abord.** Ce qui peut être lu sans modèle l'est (QR, numéros de page, pages blanches).
   Le modèle propose, les règles recoupent.
 - **Humain dans la boucle.** Chaque courrier porte une confiance et des points de contrôle explicites ;
@@ -65,11 +66,18 @@ dans l'interface, il exerce toute la chaîne, modèle compris.
 
 ## Accès distant
 
-[docs/cloudflare.md](docs/cloudflare.md) décrit pas à pas la publication derrière Cloudflare Tunnel et
-Cloudflare Access, puis l'activation côté companix :
+[docs/cloudflare.md](docs/cloudflare.md) décrit pas à pas les deux montages, puis l'activation côté
+companix. Adresse publique derrière Cloudflare Access (il faut un nom de domaine) :
 
 ```powershell
 .\.venv\Scripts\python.exe -m companix cloudflare activer --equipe <équipe> --aud <AUD> --hote courrier.exemple.ch --email vous@exemple.ch
+```
+
+Nom privé, sans nom de domaine, pour les appareils inscrits dans votre organisation Cloudflare One :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\hosts.ps1
+.\.venv\Scripts\python.exe -m companix cloudflare prive
 ```
 
 ## Commandes
@@ -82,7 +90,7 @@ Cloudflare Access, puis l'activation côté companix :
 | `companix process lot.pdf [--sans-modele] [--json]` | Traiter un fichier tout de suite, sans le serveur |
 | `companix reanalyze [--lot N] [--tout]` | Rédiger les fiches manquantes après une panne du modèle |
 | `companix golden add N [--courriers "1-2,3,4-6"]` / `golden eval` | Jeu étalon du découpage |
-| `companix cloudflare activer` / `verifier` / `desactiver` | Accès distant |
+| `companix cloudflare prive` / `activer` / `verifier` / `desactiver` | Accès distant : nom privé ou adresse publique |
 | `companix demo sortie.pdf [--scan]` | Lot de démonstration |
 
 Sur Windows, préfixer par `.\.venv\Scripts\python.exe -m` (ou activer l'environnement).

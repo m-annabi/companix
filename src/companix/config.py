@@ -17,7 +17,10 @@ from typing import Any
 
 DEFAULT_PORT = 8791
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-AUTH_MODES = ("local", "cloudflare")
+AUTH_MODES = ("local", "prive", "cloudflare")
+HOSTNAME = re.compile(
+    r"^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
 OCR_ENGINES = ("auto", "vlm", "tesseract", "none")
 
 
@@ -26,6 +29,7 @@ class ServerConfig:
     host: str = "127.0.0.1"
     port: int = DEFAULT_PORT
     auth_mode: str = "local"
+    private_host: str = ""
     public_host: str = ""
     cf_team_domain: str = ""
     cf_aud: str = ""
@@ -135,6 +139,16 @@ class Config:
             )
         if s.auth_mode not in AUTH_MODES:
             out.append(f"server.auth_mode = {s.auth_mode!r} : valeurs possibles {AUTH_MODES}.")
+        if s.auth_mode == "prive":
+            if not s.private_host:
+                out.append(
+                    "server.private_host manquant (nom privé routé par le tunnel, ex. companix.internal)."
+                )
+            elif not HOSTNAME.match(s.private_host):
+                out.append(
+                    f"server.private_host = {s.private_host!r} : un nom d'hôte seul est attendu, "
+                    "sans port ni chemin (ex. companix.internal)."
+                )
         if s.auth_mode == "cloudflare":
             if not s.cf_team_domain:
                 out.append("server.cf_team_domain manquant (ex. monequipe.cloudflareaccess.com).")
@@ -252,6 +266,8 @@ def load_config(home: Path | str | None = None, env: dict[str, str] | None = Non
         s.port = int(env["COMPANIX_PORT"])
     if env.get("COMPANIX_AUTH_MODE"):
         s.auth_mode = env["COMPANIX_AUTH_MODE"].strip().lower()
+    if env.get("COMPANIX_PRIVATE_HOST"):
+        s.private_host = env["COMPANIX_PRIVATE_HOST"]
     if env.get("COMPANIX_PUBLIC_HOST"):
         s.public_host = env["COMPANIX_PUBLIC_HOST"]
     if env.get("COMPANIX_CF_TEAM_DOMAIN"):
@@ -270,6 +286,7 @@ def load_config(home: Path | str | None = None, env: dict[str, str] | None = Non
         cfg.ocr.engine = env["COMPANIX_OCR_ENGINE"].strip().lower()
 
     s.cf_team_domain = normalize_team_domain(s.cf_team_domain)
+    s.private_host = normalize_host(s.private_host)
     s.public_host = normalize_host(s.public_host)
     s.allowed_emails = [e.strip().lower() for e in s.allowed_emails if e.strip()]
     cfg.ollama.url = cfg.ollama.url.rstrip("/")
@@ -289,9 +306,13 @@ CONFIG_TEMPLATE = """\
 host = "127.0.0.1"
 port = {port}
 # "local"      : usage sur le PC seulement (http://127.0.0.1:{port}), refuse tout ce qui vient du tunnel.
-# "cloudflare" : chaque requête doit porter un jeton Cloudflare Access valide (voir docs/cloudflare.md).
+# "prive"      : en plus, accès par le réseau privé Cloudflare sous le nom private_host, depuis les
+#                appareils inscrits (application Cloudflare One). Aucune adresse publique.
+# "cloudflare" : adresse publique ; chaque requête doit porter un jeton Cloudflare Access valide.
+# Les deux accès distants sont décrits dans docs/cloudflare.md.
 auth_mode = "local"
-public_host = ""              # ex. "courrier.exemple.ch"
+private_host = ""             # mode "prive" : ex. "companix.internal"
+public_host = ""              # mode "cloudflare" : ex. "courrier.exemple.ch"
 cf_team_domain = ""           # ex. "monequipe.cloudflareaccess.com"
 cf_aud = ""                   # Application Audience (AUD) Tag de l'application Access
 allowed_emails = {emails}     # adresses autorisées à se connecter

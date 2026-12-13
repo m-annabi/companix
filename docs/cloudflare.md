@@ -1,8 +1,20 @@
-# Accès distant par Cloudflare Tunnel et Cloudflare Access
+# Accès distant par Cloudflare
 
-companix n'écoute que sur `127.0.0.1`. Pour y accéder hors du PC, un tunnel Cloudflare publie un nom
-d'hôte, Cloudflare Access exige une connexion avant de laisser passer quoi que ce soit, et companix
-vérifie lui-même le jeton d'accès de chaque requête. Aucun port n'est ouvert sur la box ou le pare-feu.
+companix n'écoute que sur `127.0.0.1`. Pour y accéder hors du PC, deux montages passent par le même
+tunnel Cloudflare, sans ouvrir de port sur la box ni sur le pare-feu :
+
+| | Adresse publique derrière Access | Nom privé (réseau privé Cloudflare) |
+|---|---|---|
+| Adresse | `https://courrier.exemple.ch` | `http://companix.internal:8791` |
+| Nom de domaine | Il en faut un, géré par Cloudflare | Aucun |
+| Sur l'appareil | Rien : un navigateur suffit | L'application Cloudflare One, connectée à votre organisation |
+| Visible sur Internet | Le nom existe ; sans connexion, on n'obtient que la page d'Access | Rien |
+| Mode de companix | `cloudflare` | `prive` |
+| Marche à suivre | Étapes 1 à 4 ci-dessous | [Variante sans nom de domaine](#variante-sans-nom-de-domaine--le-nom-privé) |
+
+Dans le premier montage, un tunnel Cloudflare publie un nom d'hôte, Cloudflare Access exige une
+connexion avant de laisser passer quoi que ce soit, et companix vérifie lui-même le jeton d'accès de
+chaque requête.
 
 ```
 navigateur ──https──> Cloudflare (Access : connexion) ──tunnel──> cloudflared (PC) ──> 127.0.0.1:8791
@@ -109,10 +121,67 @@ mode local : `companix cloudflare desactiver`, puis `restart.ps1`.
 | `curl.exe -I http://127.0.0.1:8791` sur le PC | `403` |
 | Page **État** de companix | « Cloudflare Access », votre nom d'hôte et vos adresses |
 
+## Variante sans nom de domaine : le nom privé
+
+Le tunnel peut aussi router un nom qui n'existe pas sur Internet. Seuls les appareils inscrits dans
+votre organisation Cloudflare One, application connectée, peuvent le résoudre et le joindre.
+
+```
+appareil + Cloudflare One ──> Cloudflare (inscription, application Access) ──tunnel──> cloudflared (PC) ──> 127.0.0.1:8791
+```
+
+Dans le tableau de bord Cloudflare (menus relevés le 13 décembre 2026) :
+
+1. **Qui peut inscrire un appareil.** *Zero Trust > Team & Resources > Devices > Management >
+   Device enrollment permissions > Manage* : une règle *Allow* dont l'*Include* est *Emails* avec
+   votre adresse. Sans règle, personne ne peut s'inscrire.
+2. **Ce qui passe par Cloudflare.** *Devices > Device profiles > Default* :
+   - *Edit profile settings > Split tunnel mode* : **Include IPs and domains**, avec la plage
+     affichée dans *Device profiles > Initial resolved IP* (par défaut `172.64.128.0/20`) et
+     `2606:4700:0cf1:4000::/64`. Le reste du trafic de l'appareil ne passe pas par Cloudflare.
+   - *Local domain fallback* : retirer `internal`, sinon l'appareil cherche le nom sur son réseau local.
+3. **Proxy.** *Zero Trust > Traffic controls > Traffic settings* : « Allow Secure Web Gateway to proxy
+   traffic » activé, avec TCP et UDP.
+4. **Route.** *Networking > Tunnels >* votre tunnel *> Routes > Add route > Private hostname* :
+   `companix.internal`. Il faut `cloudflared` 2025.7.0 ou plus récent.
+5. **Application Access.** *Zero Trust > Access controls > Applications > Create new application >
+   Self-hosted and private > Add private hostname* : `companix.internal`, port `8791`, avec la règle
+   de l'étape 1.
+
+Sur le PC, dans le dossier du projet :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\hosts.ps1      # droits d'administrateur demandés
+.\.venv\Scripts\python.exe -m companix cloudflare prive
+powershell -ExecutionPolicy Bypass -File .\scripts\restart.ps1
+.\.venv\Scripts\python.exe -m companix cloudflare verifier
+```
+
+`hosts.ps1` ajoute `127.0.0.1 companix.internal` au fichier hosts de Windows : c'est le PC qui résout
+le nom à l'arrivée du tunnel, et il doit se désigner lui-même. Un autre nom se passe aux deux
+commandes (`-Nom`, `--hote`) et se déclare de la même façon aux étapes 2, 4 et 5.
+
+Sur chaque appareil : installer l'application Cloudflare One dans sa dernière version, se connecter à
+l'organisation (nom d'équipe : *Zero Trust > Settings > Team domain*) avec l'adresse de l'étape 1,
+activer la connexion, puis ouvrir <http://companix.internal:8791/>.
+
+Ce que protège chaque couche dans ce montage :
+
+| Couche | Rôle |
+|---|---|
+| Inscription des appareils | Seule votre adresse peut rattacher un appareil à l'organisation |
+| Application Access privée | Seule votre identité peut joindre `companix.internal:8791` |
+| Écoute sur `127.0.0.1` et liste des noms acceptés | companix ne répond qu'à `127.0.0.1` et à son nom privé |
+| Refus du réseau public | Une requête marquée par le réseau public de Cloudflare reçoit 403 : une route publique ajoutée par erreur n'ouvre rien |
+
+Dans ce montage, companix ne reçoit pas de jeton à vérifier : le trafic privé lui arrive tel quel.
+Qui peut entrer se décide donc entièrement dans votre compte Cloudflare, aux étapes 1 et 5.
+
 ## Ce que voit Cloudflare
 
-Cloudflare termine la connexion HTTPS : les pages et les images de courrier que vous consultez à
-distance traversent son réseau en clair le temps du relais. C'est le prix de ce montage, à mettre en
+Cloudflare termine la connexion HTTPS, ou relaie le trafic du nom privé : dans les deux montages, les
+pages et les images de courrier que vous consultez à distance traversent son réseau en clair le temps
+du relais. C'est le prix de ce montage, à mettre en
 regard de sa simplicité. Ce qui ne change pas : le traitement par le modèle reste sur le PC, et rien
 n'est conservé dans un cache (pages, images et PDF portent `Cache-Control: no-store`).
 
@@ -141,3 +210,6 @@ companix reste en mode `local` derrière ce réseau.
 | Erreur 502 ou 530 de Cloudflare | companix ou `cloudflared` arrêté, PC éteint ou en veille | `restart.ps1` ; vérifier le service `cloudflared` |
 | Erreur 413 au dépôt | Fichier de plus de 100 Mo | `companix process` sur le PC |
 | `verifier` : « clés publiques injoignables » | Domaine d'équipe mal saisi, ou PC sans accès à Internet | Vérifier `cf_team_domain` |
+| Nom privé introuvable sur l'appareil | Application Cloudflare One déconnectée, `internal` encore dans *Local domain fallback*, ou plage absente de *Split tunnels* | Reprendre l'étape 2 de la variante |
+| Nom privé : connexion refusée ou sans réponse | Le PC ne résout pas le nom vers lui-même, ou companix est arrêté | `companix cloudflare verifier`, `hosts.ps1`, `restart.ps1` |
+| Nom privé : « Hôte non reconnu. » (421) | companix n'est pas en mode `prive`, ou `private_host` diffère du nom routé | `companix cloudflare prive --hote …` puis `restart.ps1` |

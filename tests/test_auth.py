@@ -270,3 +270,61 @@ def test_server_refuses_to_start_with_an_unsafe_configuration(config):
     config.server.host = "0.0.0.0"
     with pytest.raises(ValueError, match="127.0.0.1"):
         create_app(config, start_worker=False)
+
+
+# --- mode privé -------------------------------------------------------------------------------------
+
+PRIVATE = "companix.internal"
+
+
+@pytest.fixture
+def private_app(config):
+    config.server.auth_mode = "prive"
+    config.server.private_host = PRIVATE
+    assert config.problems() == []
+    return create_app(config, start_worker=False)
+
+
+def test_private_mode_answers_under_the_private_name_and_locally(private_app, config):
+    port = config.server.port
+    with TestClient(private_app, base_url=f"http://{PRIVATE}:{port}") as client:
+        page = client.get("/")
+        assert page.status_code == 200 and "Connecté : réseau privé" in page.text
+        assert client.get("/api/v1/etat").json()["private_host"] == PRIVATE
+        assert "réseau privé Cloudflare" in client.get("/etat").text
+    with TestClient(private_app, base_url=f"http://127.0.0.1:{port}") as client:
+        page = client.get("/")  # le PC lui-même garde son accès direct
+        assert page.status_code == 200 and "Accès local, sans connexion" in page.text
+
+
+def test_private_mode_refuses_other_names_ports_and_origins(private_app, config):
+    port = config.server.port
+    for other in (f"http://{PRIVATE}", f"http://{PRIVATE}:{port + 1}", f"http://autre.internal:{port}"):
+        with TestClient(private_app, base_url=other) as client:
+            assert client.get("/").status_code == 421, other
+    with TestClient(private_app, base_url=f"http://{PRIVATE}:{port}") as client:
+        cross = client.post("/lots/1/retraiter", headers={"origin": "https://attaquant.example"})
+        assert cross.status_code == 403
+        same = client.post("/lots/1/retraiter", headers={"origin": f"http://{PRIVATE}:{port}"})
+        assert same.status_code == 404  # passé le contrôle d'origine : le lot 1 n'existe pas
+
+
+def test_private_mode_still_refuses_the_public_network(private_app, config):
+    """Une route publique ajoutée par erreur au tunnel n'ouvre rien : ses requêtes sont marquées."""
+    with TestClient(private_app, base_url=f"http://{PRIVATE}:{config.server.port}") as client:
+        for header in (
+            "cf-ray",
+            "cf-connecting-ip",
+            "cdn-loop",
+            "x-forwarded-for",
+            "cf-access-jwt-assertion",
+        ):
+            response = client.get("/", headers={header: "x"})
+            assert response.status_code == 403 and "mode privé" in response.text, header
+
+
+def test_private_name_is_not_accepted_in_the_other_modes(config):
+    config.server.private_host = PRIVATE  # renseigné, mais le mode reste « local »
+    app = create_app(config, start_worker=False)
+    with TestClient(app, base_url=f"http://{PRIVATE}:{config.server.port}") as client:
+        assert client.get("/").status_code == 421

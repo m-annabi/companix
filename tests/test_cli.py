@@ -175,3 +175,38 @@ def test_serve_refuses_an_unsafe_configuration(home, capsys):
     update_config_file(home / "config.toml", "server", {"host": "0.0.0.0"})
     assert run("serve") == 2
     assert "127.0.0.1" in capsys.readouterr().out
+
+
+def test_private_mode_round_trip(home, capsys, monkeypatch):
+    run("init", "--yes")
+    assert run("cloudflare", "prive", "--hote", "companix") == 2  # un nom seul, sans domaine
+    assert "Rien n'a été modifié" in capsys.readouterr().out
+    assert tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))["server"]["auth_mode"] == "local"
+
+    assert run("cloudflare", "prive") == 0
+    data = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))["server"]
+    assert data["auth_mode"] == "prive" and data["private_host"] == "companix.internal"
+    assert "http://companix.internal:8791" in capsys.readouterr().out
+
+    monkeypatch.setattr(cli, "_loopback_resolution", lambda host: (False, "nom introuvable sur ce PC"))
+    assert run("cloudflare", "verifier") == 1
+    assert run("doctor") == 0  # le service reste utilisable sur le PC
+    out = capsys.readouterr().out
+    assert "[ERREUR] companix.internal ne désigne pas ce PC" in out
+    assert "[ !! ] companix.internal ne désigne pas ce PC" in out and "hosts.ps1" in out
+
+    monkeypatch.setattr(cli, "_loopback_resolution", lambda host: (True, "127.0.0.1"))
+    assert run("cloudflare", "verifier") == 0
+    assert run("doctor") == 0
+    out = capsys.readouterr().out
+    assert "companix.internal désigne bien ce PC (127.0.0.1)" in out
+    assert "ouvrir http://companix.internal:8791/" in out
+
+    assert run("cloudflare", "desactiver") == 0
+    assert tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))["server"]["auth_mode"] == "local"
+
+
+def test_loopback_resolution_tells_this_machine_from_the_rest():
+    assert cli._loopback_resolution("localhost")[0] is True
+    points_here, detail = cli._loopback_resolution("nom-qui-n-existe-pas.invalid")
+    assert points_here is False and detail

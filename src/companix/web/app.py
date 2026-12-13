@@ -602,6 +602,7 @@ class App:
             "version": __version__,
             "auth_mode": self.config.server.auth_mode,
             "public_host": self.config.server.public_host,
+            "private_host": self.config.server.private_host,
             "ollama": self.pipeline.llm.status(),
             "ocr_engine": self.config.ocr.engine,
             "tesseract": {"available": tess_ok, "detail": tess_detail},

@@ -16,8 +16,9 @@ web sur `127.0.0.1`, accès distant par Cloudflare Tunnel + Access. Python 3.11+
   posée par un humain (`transitions.source = 'humain'`) n'est jamais écrasée.
 - **L'original n'est jamais modifié** ; tout le dérivé se régénère.
 - **Sécurité à l'origine.** Le serveur n'écoute que sur une adresse locale ; en mode `cloudflare`
-  chaque requête doit porter un jeton Access valide (`web/auth.py`). Pas de script ni de style en
-  ligne dans les gabarits (CSP stricte, testée).
+  chaque requête doit porter un jeton Access valide ; en mode `prive` (nom privé, réseau privé
+  Cloudflare, sans jeton) il ne répond que sous ce nom et refuse tout ce que marque le réseau public
+  (`web/auth.py`). Pas de script ni de style en ligne dans les gabarits (CSP stricte, testée).
 - Interface, messages et documentation en français ; identifiants de code en anglais ; champs
   échangés avec le modèle en français (`models.py`).
 - Pas de dépendance AGPL (donc pas PyMuPDF).

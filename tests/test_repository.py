@@ -15,7 +15,7 @@ def test_powershell_scripts_are_utf8_with_bom_and_plain_quotes():
     """Windows PowerShell 5.1 lit un script sans BOM en ANSI : les accents casseraient les messages,
     et un guillemet typographique y vaut un guillemet droit."""
     scripts = sorted((ROOT / "scripts").glob("*.ps1"))
-    assert [s.name for s in scripts] == ["install.ps1", "restart.ps1", "update.ps1"]
+    assert [s.name for s in scripts] == ["hosts.ps1", "install.ps1", "restart.ps1", "update.ps1"]
     for script in scripts:
         data = script.read_bytes()
         assert data.startswith(b"\xef\xbb\xbf"), f"{script.name} : BOM UTF-8 manquant"

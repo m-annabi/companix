@@ -1,16 +1,22 @@
 """Contrôle d'accès.
 
-Deux modes, choisis dans la configuration :
+Trois modes, choisis dans la configuration :
 
 - `local` : usage sur le PC seulement. Le serveur n'écoute que sur 127.0.0.1 et refuse toute
-  requête qui porte la trace du tunnel Cloudflare : on ne peut pas exposer l'interface par erreur
-  sans authentification.
-- `cloudflare` : chaque requête doit porter un jeton Cloudflare Access (en-tête
+  requête qui porte la trace du réseau public de Cloudflare : on ne peut pas exposer l'interface
+  par erreur sans authentification.
+- `prive` : comme `local`, et le serveur répond aussi sous un nom privé (`private_host`) que le
+  tunnel route depuis le réseau privé Cloudflare, pour les seuls appareils inscrits dans
+  l'organisation (application Cloudflare One). Ce trafic arrive tel quel, sans jeton : qui peut
+  s'inscrire et qui peut joindre le nom se décide chez Cloudflare (inscription des appareils,
+  application Access privée). Une requête marquée par le réseau public reste refusée : une route
+  publique ajoutée par erreur n'ouvre rien.
+- `cloudflare` : adresse publique. Chaque requête doit porter un jeton Cloudflare Access (en-tête
   `Cf-Access-Jwt-Assertion`) dont la signature, l'audience, l'émetteur et l'adresse e-mail sont
   vérifiés ici, à l'origine. Même si la règle Access était retirée par erreur côté Cloudflare,
   le serveur resterait fermé.
 
-Dans les deux modes : liste blanche de l'en-tête Host (contre le « DNS rebinding »), contrôle de
+Dans tous les modes : liste blanche de l'en-tête Host (contre le « DNS rebinding »), contrôle de
 l'origine des requêtes qui modifient des données (contre le CSRF) et en-têtes de sécurité.
 """
 
@@ -61,8 +67,8 @@ class AccessDenied(Exception):
 
 @dataclass(frozen=True)
 class Identity:
-    name: str  # adresse e-mail, identifiant de jeton de service, ou « local »
-    kind: str  # utilisateur | service | local
+    name: str  # adresse e-mail, identifiant de jeton de service, « réseau privé » ou « local »
+    kind: str  # utilisateur | service | prive | local
 
 
 JwksFetcher = Callable[[str], dict[str, Any]]
@@ -156,7 +162,14 @@ def allowed_hosts(config: Config, extra: tuple[str, ...] = ()) -> set[str]:
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}", *extra}
     if config.server.auth_mode == "cloudflare" and config.server.public_host:
         hosts.add(config.server.public_host)
+    if config.server.auth_mode == "prive" and config.server.private_host:
+        hosts.add(private_origin(config))
     return {h.lower() for h in hosts}
+
+
+def private_origin(config: Config) -> str:
+    """En-tête Host d'une requête arrivée par le nom privé : le port du service en fait partie."""
+    return f"{config.server.private_host}:{config.server.port}".lower()
 
 
 def same_origin(headers: Headers, host: str) -> bool:
@@ -191,15 +204,20 @@ class Guard:
                 await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        local = self.config.server.auth_mode == "local"
-        if local and (any(name in headers for name in CLOUDFLARE_HEADERS) or "x-forwarded-for" in headers):
+        mode = self.config.server.auth_mode
+        local = mode in ("local", "prive")
+        edge_marks = [name for name in (*CLOUDFLARE_HEADERS, "x-forwarded-for") if name in headers]
+        if local and edge_marks:
             log.error(
-                "requête venue d'un tunnel refusée : l'authentification Cloudflare Access n'est pas activée"
+                "requête venue du réseau public de Cloudflare refusée (%s) : "
+                "l'authentification Cloudflare Access n'est pas activée",
+                ", ".join(edge_marks),
             )
             await self._deny(
                 scope, receive, send, 403,
-                "Accès refusé : ce serveur est en mode local. Pour l'accès distant, activer "
-                "l'authentification Cloudflare Access (companix cloudflare activer).",
+                f"Accès refusé : ce serveur est en mode {'privé' if mode == 'prive' else 'local'}. "
+                "Pour une adresse publique, activer l'authentification Cloudflare Access "
+                "(companix cloudflare activer).",
             )  # fmt: skip
             return
 
@@ -209,7 +227,10 @@ class Guard:
             return
 
         if local:
-            identity = Identity("local", "local")
+            if mode == "prive" and host == private_origin(self.config):
+                identity = Identity("réseau privé", "prive")
+            else:
+                identity = Identity("local", "local")
         else:
             token = headers.get("cf-access-jwt-assertion")
             if not token:

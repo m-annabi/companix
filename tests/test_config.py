@@ -96,3 +96,21 @@ def test_normalizers_and_toml_values():
     assert normalize_host("https://Courrier.Exemple.ch/chemin") == "courrier.exemple.ch"
     assert toml_value(["a", 'b"c']) == '["a", "b\\"c"]'
     assert toml_value(True) == "true" and toml_value(0.7) == "0.7"
+
+
+def test_private_mode_requires_a_plain_private_host(tmp_path):
+    cfg = load_config(tmp_path, env={"COMPANIX_AUTH_MODE": "prive"})
+    assert any("private_host manquant" in p for p in cfg.problems())
+    env = {"COMPANIX_AUTH_MODE": "prive", "COMPANIX_PRIVATE_HOST": "http://Companix.Internal/"}
+    cfg = load_config(tmp_path, env=env)
+    assert cfg.problems() == [] and cfg.server.private_host == "companix.internal"
+    for bad in ("companix.internal:8791", "companix", "nom avec espace.internal"):
+        cfg = load_config(tmp_path, env={"COMPANIX_AUTH_MODE": "prive", "COMPANIX_PRIVATE_HOST": bad})
+        assert any("private_host" in p for p in cfg.problems()), bad
+
+
+def test_configuration_template_documents_the_three_modes(tmp_path):
+    text = write_default_config(tmp_path).read_text(encoding="utf-8")
+    for needle in ('"local"', '"prive"', '"cloudflare"', 'private_host = ""'):
+        assert needle in text
+    assert load_config(tmp_path, env={}).server.private_host == ""
