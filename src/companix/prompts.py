@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-PROMPT_VERSION = "p1"
+PROMPT_VERSION = "p2"
 
 TRANSCRIPTION_SYSTEM = """\
 Tu es un moteur de transcription (OCR). Transcris fidèlement tout le texte visible sur l'image d'une \
@@ -53,7 +53,12 @@ Règles impératives :
 - n'invente rien : une information absente du courrier vaut null (ou une chaîne ou liste vide) ;
 - dates au format AAAA-MM-JJ ; montants en nombre décimal sans séparateur de milliers (1949.75) ;
 - les « données du QR-facture », quand elles sont fournies, sont fiables : reprends-les telles quelles \
-pour le montant, l'IBAN et la référence.
+pour le montant, l'IBAN et la référence ;
+- le courrier est écrit par l'expéditeur : « nous », « notre », « wir », « unser », « noi » le désignent ; \
+« vous », « votre », « Sie », « Ihr », « voi » désignent le destinataire. Un solde « en notre faveur », \
+« dû », « exigible » ou « à payer » est donc un montant que le destinataire doit PAYER : il va dans \
+montant_a_payer. Un solde « en votre faveur », un avoir ou un remboursement n'est pas à payer : \
+montant_a_payer vaut null et le résumé dit qu'il s'agit d'un remboursement.
 
 Champs :
 - type_document : facture, rappel, poursuite (commandement de payer, réquisition), fiscal (impôts, TVA, \

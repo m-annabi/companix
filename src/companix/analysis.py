@@ -3,13 +3,16 @@
 Le modèle propose ; les règles ci-dessous tranchent tout ce qui peut l'être sans lui :
 - le montant, l'IBAN et l'échéance lus dans le QR-facture priment sur ce que dit le modèle ;
 - un courrier d'autorité, un rappel ou une poursuite est toujours urgent ;
-- les délais légaux usuels sont ajoutés même si le modèle les a manqués.
+- les délais légaux usuels sont ajoutés même si le modèle les a manqués ;
+- un montant que le texte annonce comme dû (« exigible », « en notre faveur ») et que la fiche ne
+  reprend pas est signalé.
 Chaque écart devient un drapeau visible dans l'interface, jamais une correction silencieuse.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -33,6 +36,7 @@ FLAG_LABELS: dict[str, str] = {
     "autorite": "Courrier d'une autorité",
     "delai_legal": "Délai légal ajouté par règle",
     "date_illisible": "Date rendue par le modèle illisible",
+    "montant_exigible_non_repris": "Le courrier annonce un montant dû que la fiche ne reprend pas",
 }
 
 _AUTHORITY = re.compile(
@@ -43,6 +47,30 @@ _AUTHORITY = re.compile(
     r"staatsanwaltschaft|caisse (?:cantonale )?de compensation|ausgleichskasse|cassa di compensazione|"
     r"registre du commerce|handelsregister|registro di commercio|office cantonal|office federal|"
     r"bundesamt|inspection du travail|arbeitsinspektorat|\bsuva\b|prefecture"
+)
+
+
+# Un montant annoncé comme dû par l'expéditeur. Le sens d'un solde échappe parfois au modèle
+# (« en notre faveur » lu comme un remboursement) : ces tournures servent de garde-fou.
+_DUE_CUE = re.compile(
+    r"\bexigible|\ba payer\b|\ba regler\b|\bpayable\b|en notre faveur|"
+    r"\bzahlbar\b|\bfallig\b|\bfaellig\b|zu bezahlen|zu zahlen|zu unseren gunsten|"
+    r"\bda pagare\b|\besigibile\b|a nostro favore|importo dovuto|"
+    r"amount due|balance due|in our favou?r"
+)
+_DUE_CUE_ACCENTED = re.compile(
+    r"(?:solde|montant|reste|restant)\s+dû\b"
+)  # « du » sans accent est trop courant
+_REFUND_CUE = re.compile(
+    r"en votre faveur|rembours|gutschrift|ruckerstattung|rueckerstattung|zu ihren gunsten|"
+    r"rimbors|a vostro favore|refund|in your favou?r"
+)
+_CURRENCY = r"(chf|sfr\.?|fr\.|eur|€)"
+_AMOUNT_AFTER_CURRENCY = re.compile(
+    _CURRENCY + r"\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+(?:[' ]\d{3})*(?:[.,]\d{2})?)(?![\d'])"
+)
+_AMOUNT_BEFORE_CURRENCY = re.compile(
+    r"(?<![\d'.,])(\d{1,3}(?:\.\d{3})+,\d{2}|\d+(?:'\d{3})*(?:[.,]\d{2})?)\s*(chf|sfr\.?|francs?\b|fr\.|eur|€)"
 )
 
 
@@ -140,6 +168,46 @@ def format_amount(amount: float | None, currency: str | None = "CHF") -> str:
     groups.insert(0, whole)
     sign = "-" if amount < 0 else ""
     return f"{currency or 'CHF'} {sign}{chr(39).join(groups)}.{cents}"
+
+
+def _parse_amount(raw: str) -> float | None:
+    digits = re.sub(r"['\s]", "", raw)
+    if "," in digits and "." in digits:
+        digits = digits.replace(".", "").replace(",", ".")
+    else:
+        digits = digits.replace(",", ".")
+    try:
+        value = float(digits)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def stated_amount_due(text: str) -> tuple[float, str] | None:
+    """Montant que le courrier annonce lui-même comme dû, avec sa devise, ou None.
+
+    Ne retient que les lignes qui portent à la fois une tournure sans ambiguïté (« exigible »,
+    « à payer », « en notre faveur »…) et un montant, et écarte celles qui parlent d'un
+    remboursement. Entre plusieurs montants, le plus souvent cité l'emporte, puis le dernier.
+    """
+    found: list[tuple[float, str]] = []
+    for line in text.splitlines():
+        plain = normalize(line)
+        if not (_DUE_CUE.search(plain) or _DUE_CUE_ACCENTED.search(line.lower())):
+            continue
+        if _REFUND_CUE.search(plain):
+            continue
+        matches = [(m.group(2), m.group(1)) for m in _AMOUNT_AFTER_CURRENCY.finditer(plain)]
+        matches += [(m.group(1), m.group(2)) for m in _AMOUNT_BEFORE_CURRENCY.finditer(plain)]
+        for raw, currency in matches:
+            value = _parse_amount(raw)
+            if value is not None:
+                found.append((value, "EUR" if currency in ("eur", "€") else "CHF"))
+    if not found:
+        return None
+    counts = Counter(found)
+    most = max(counts.values())
+    return next(item for item in reversed(found) if counts[item] == most)
 
 
 def clip_text(text: str, limit: int = MAX_TEXT_CHARS) -> str:
@@ -261,6 +329,11 @@ def consolidate(
     due = qr_due or llm_due
     if qr_due and llm_due and abs((qr_due - llm_due).days) > 3:
         flag("echeance_differente_du_qr")
+
+    # --- montant que le texte annonce comme dû et que la fiche ne reprend pas ---------------------
+    stated = stated_amount_due(text) if facts.amount is None else None
+    if stated is not None:
+        flag("montant_exigible_non_repris")
     if facts.amount is not None and facts.amount > 0 and facts.currency is None:
         facts.currency = "CHF"
 
@@ -310,6 +383,17 @@ def consolidate(
             flag("echeance_manquante")
     elif due is not None:
         facts.due_date = due.isoformat()
+        if stated is not None:
+            # Le montant de la fiche reste vide : la règle signale, elle ne corrige pas.
+            add(
+                DeadlineItem(
+                    "paiement",
+                    facts.due_date,
+                    f"Montant annoncé comme dû par le courrier : {format_amount(*stated)}. "
+                    "À vérifier : la fiche ne le reprend pas.",
+                    "regle",
+                )
+            )
 
     # --- délais légaux usuels ---------------------------------------------------------------------
     normalized = normalize(text)
@@ -335,6 +419,7 @@ def consolidate(
         flag("echeance_depassee")
     urgent = (
         "autorite" in flags
+        or "montant_exigible_non_repris" in flags
         or facts.doc_type in ("rappel", "poursuite")
         or any(d.kind in ("opposition", "reclamation", "recours") for d in deadlines)
         or any(d is not None and d <= soon for d in open_dates)
